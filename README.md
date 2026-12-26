@@ -16,7 +16,7 @@
 ## 🚀 GitHub Pages 公開手順
 
 1. GitHub で新規リポジトリ（例：`lab-scale`）を作成します。
-2. 本フォルダ内の公開用ファイル一式（`.nojekyll`, `.gitignore`, `index.html`, `style.css`, `README.md`, `js/`, `docs/`）をルートへアップロードします。
+2. 本フォルダ内の公開用ファイル一式（`.nojekyll`, `.gitignore`, `index.html`, `style.css`, `og-image.jpg`, `README.md`, `js/`, `docs/`）をルートへアップロードします。
 3. リポジトリの **Settings → Pages → Build and deployment** で Branch を `main` / `/ (root)` に設定して保存すると公開されます。
 4. GA4アクセス解析およびGASオンライン歴代室長番付を有効化する場合は `docs/ONLINE_SETUP.md` の手順を参照してください（未設定でもローカル番付でエラーゼロ動作します）。
 
