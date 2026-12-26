@@ -50,7 +50,7 @@ window.LabState = {
       meetingMinutes: [],       // 今月の月報会ログ [{ memberId, name, roleTag, text, tone }]
       pantryChat: null,         // 今月の給湯室・内線ログ { title, lines: [{ speaker, text, tone }] }
       aarEvents: [],            // { turn, type, frontText, backText }
-      history: [{ turn: 1, budget: C.INITIAL_BUDGET, trust: C.INITIAL_TRUST, profit: 0 }]
+      history: [{ turn: 1, budget: diff.initBudget, trust: C.INITIAL_TRUST, profit: 0 }]
     };
 
     // 最初の月スケジュールを生成

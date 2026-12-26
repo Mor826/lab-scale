@@ -85,7 +85,7 @@ window.LabApp = {
   openArchiveLazy() {
     const show = () => { if (window.LabArchive) window.LabArchive.open(); };
     if (window.LabArchive) return show();
-    window.LabUtils.loadScriptOnce('js/archive.js?v=20261227v2')
+    window.LabUtils.loadScriptOnce('js/archive.js?v=20261227v4')
       .then(show)
       .catch(() => alert('白書データの読み込みに失敗しました。'));
   },
@@ -422,6 +422,7 @@ window.LabApp = {
       btn.onclick = () => {
         req.status = 'rejected';
         req.verified = true;
+        req.locked = true; // 確定ロック（後から再承認できないように）
         if (btn.dataset.hardfraudAct === 'scold') {
           m.watchMonths = 3;
           m.motivation = Math.max(5, m.motivation - 12); // 反論権ゼロで平謝り
@@ -652,13 +653,18 @@ window.LabApp = {
           this.state = parsed;
           window.LabStorage.save(this.state);
           document.getElementById('menuModal').classList.add('hidden');
+          document.getElementById('startModal').classList.add('hidden');
           window.LabUI.renderAll(this.state);
+          if (this.state.gameOver && this.state.ending) {
+            window.LabUI.showEndingAAR(this.state);
+          }
         } catch (err) { alert('JSONの読み込みに失敗しました'); }
       };
       reader.readAsText(file);
       e.target.value = ''; // 同一JSONを連続インポート可能にするためリセット
     };
     document.getElementById('btnRestartGame').onclick = () => {
+      if (!confirm('現在の進行データを破棄して、1年4月から新しく着任しますか？')) return;
       document.getElementById('menuModal').classList.add('hidden');
       this.startNewGame();
     };
@@ -678,8 +684,12 @@ window.LabApp = {
       const proceedAfterWar = () => {
         if (res.gameOver) {
           const isHard = this.state.difficulty === 'hard';
-          if (this.state.ending && this.state.ending.id !== 'dissolved') {
-            window.LabStorage.recordClear(this.state.ending.id, isHard);
+          if (this.state.ending) {
+            // 全7種を図鑑へ登録（dissolved含む）。クリア認定・白書解放・マルチバース記録はdissolved除外
+            window.LabStorage.recordEnding(this.state.ending.id);
+            if (this.state.ending.id !== 'dissolved') {
+              window.LabStorage.recordClear(this.state.ending.id, isHard);
+            }
           }
           if (window.LabOnline && this.state.ending) {
             window.LabOnline.trackEvent('ending_reached', {
@@ -852,11 +862,12 @@ window.LabApp = {
         return;
       }
 
-      // 決裁トレイ（購買・出張申請の承認／却下）
+      // 決裁トレイ（購買・出張申請の承認／却下 ※確定ロック・退職済みは操作不可）
       if (t.dataset.approveReq || t.dataset.rejectReq) {
         const reqId = t.dataset.approveReq || t.dataset.rejectReq;
         const req = (this.state.pendingRequests || []).find(r => r.id === reqId);
-        if (req) {
+        const reqMem = req ? window.LabState.getMemberById(this.state, req.memberId) : null;
+        if (req && !req.locked && !req.piRewritten && !(reqMem && reqMem.resigned)) {
           req.status = t.dataset.approveReq ? 'approved' : 'rejected';
           window.LabAudio.stamp();
           window.LabStorage.save(this.state);
@@ -943,6 +954,7 @@ window.LabApp = {
       if (t.dataset.skipSlot !== undefined) {
         const s = this.state.schedule[Number(t.dataset.skipSlot)];
         if (s && s.locked) {
+          s.skippedTitle = s.title; // 元会議名を退避して実行ログへ正確に出力
           s.locked = false; s.skipped = true; s.kind = 'free';
           s.title = '空き枠（会議欠席で確保）'; s.sub = '※事業部信頼 -7 のペナルティ';
           window.LabAudio.alert();
@@ -1024,10 +1036,11 @@ window.LabApp = {
         return;
       }
 
-      // テーマ自主撤退（損切り）
+      // テーマ自主撤退（損切り・確認ダイアログ付き）
       if (t.dataset.dropTheme) {
         const th = window.LabState.getThemeById(this.state, t.dataset.dropTheme);
         if (th && th.status === 'active') {
+          if (!confirm(`『${th.title}』を自主撤退（損切り）しますか？\n（事業部信頼 -3 / 担当モチベ -8）`)) return;
           window.LabEvents.dropTheme(this.state, th);
           window.LabAudio.alert();
           window.LabStorage.save(this.state);
@@ -1044,7 +1057,9 @@ window.LabApp = {
           this.state.budget -= cost;
           th.patentFiled = true;
           const thMembers = th.memberIds.map(mid => window.LabState.getMemberById(this.state, mid)).filter(Boolean);
-          const hasTheory = thMembers.some(mm => mm.attrs.faculty === '理学部' || mm.attrs.degree === '課程博士');
+          // 直前差し込み抜け道防止：ペアの2人目は共同研究2ヶ月以上のみ理論寄与を認定
+          const effPatentMembers = (thMembers.length >= 2 && (th.pairMonths || 0) >= 2) ? thMembers : thMembers.slice(0, 1);
+          const hasTheory = effPatentMembers.some(mm => mm.attrs.faculty === '理学部' || mm.attrs.degree === '課程博士');
           // 80%詐欺での不正取得を防ぐため、真の進捗（trueProgress >= 75）で判定！
           th.strongPatent = Boolean(th.trueProgress >= 75 && hasTheory);
           this.state.patents = (this.state.patents || 0) + 1;

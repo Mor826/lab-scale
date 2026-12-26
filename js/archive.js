@@ -36,8 +36,19 @@ window.LabArchive = {
     window.LabUI.showEventModal(
       '📘 日本立憲連邦（JPN）産業R&D白書 ＆ 室長実務録',
       bodyHtml,
-      '<button class="btn-primary btn-block" data-close="eventModal">閉じる</button>',
+      '<button id="btnCloseArchive" class="btn-primary btn-block">閉じる</button>',
       true
     );
+    const restoreIfGameOver = () => {
+      if (window.LabApp && window.LabApp.state && window.LabApp.state.gameOver) {
+        window.LabUI.showEndingAAR(window.LabApp.state);
+      } else {
+        window.LabUI.hideEventModal();
+      }
+    };
+    const btnClose = document.getElementById('btnCloseArchive');
+    if (btnClose) btnClose.onclick = restoreIfGameOver;
+    const xBtn = document.getElementById('btnCloseEvent');
+    if (xBtn) xBtn.onclick = restoreIfGameOver;
   }
 };

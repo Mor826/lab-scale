@@ -98,16 +98,18 @@ html, body {
 }
 
 .hud-date {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .hud-metrics {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   flex: 1;
   justify-content: center;
+  min-width: 0;
 }
 
 .metric {
@@ -115,9 +117,9 @@ html, body {
   flex-direction: column;
   align-items: center;
   background: rgba(255, 255, 255, 0.08);
-  padding: 3px 7px;
+  padding: 3px 5px;
   border-radius: 6px;
-  min-width: 56px;
+  min-width: 48px;
 }
 
 .metric-label {
@@ -666,7 +668,8 @@ html, body {
   bottom: 0;
   left: 0;
   right: 0;
-  height: var(--nav-h);
+  height: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   background: #fff;
   border-top: 1px solid var(--border);
   display: grid;
@@ -776,6 +779,7 @@ html, body {
 .modal-start {
   padding: 20px 18px;
   text-align: center;
+  overflow-y: auto;
 }
 
 .start-eyebrow {

@@ -27,8 +27,9 @@ window.LabUtils = {
   setupHiDPICanvas(canvas, fallbackW = 360, fixedH = 140) {
     if (!canvas) return null;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const parentW = canvas.parentElement ? Math.floor(canvas.parentElement.clientWidth - 16) : fallbackW;
-    const cssW = Math.max(260, parentW || fallbackW);
+    const rawParentW = canvas.parentElement ? canvas.parentElement.clientWidth : 0;
+    const parentW = rawParentW > 40 ? Math.floor(rawParentW - 16) : fallbackW;
+    const cssW = Math.max(260, parentW);
     const cssH = fixedH;
 
     const targetW = Math.floor(cssW * dpr);

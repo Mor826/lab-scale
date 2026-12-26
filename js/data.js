@@ -495,13 +495,13 @@ window.LAB_DATA = {
     {
       id: 'solid_pi',
       title: '堅実なる現場の守護者',
-      cond: (st) => st.profit >= 2.5 && st.trust >= 40,
+      cond: (st) => st.profit >= 2.5 && st.trust >= 25,
       desc: '数々の無茶振り・規定違反・出張逃げを捌き切り、確かな利益を会社にもたらした。胃薬の消費量だけが過去最高を記録。'
     },
     {
       id: 'nobel_red',
       title: 'ノーベル賞候補、会社は赤字',
-      cond: (st) => (st.pubsCount || st.papers || 0) >= 5 && st.profit < 2.5,
+      cond: (st) => (st.pubsCount || 0) >= 5 && st.profit < 2.5,
       desc: '学会発表と国際論文は量産されたが、工場で売れる製品はほぼ出なかった。学会では称賛され、東京本社の取締役会では冷ややかな拍手が起きた。'
     },
     {

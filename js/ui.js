@@ -133,28 +133,30 @@ window.LabUI = {
                   ? (r.isHardFraud ? '<span class="badge danger">🚨 ガチ捏造・改稿不可!</span>' : '<span class="badge danger">🚨 不備あり(徹夜改稿可)</span>')
                   : '<span class="badge ok">✅ 生データ健全</span>';
               }
-              const verifyBtn = isPub && !r.verified
+              const reqMem = window.LabState.getMemberById(state, r.memberId);
+              const isLockedReq = Boolean(r.locked || r.piRewritten || (reqMem && reqMem.resigned));
+              const verifyBtn = isPub && !r.verified && !isLockedReq
                 ? `<button class="btn-secondary btn-sm" data-verify-pub="${r.id}" ${freeSlots === 0 ? 'disabled' : ''} title="空き1枠を消費して生データを精査">🔬 データ確認(1枠)</button>`
                 : '';
-              const rewriteBtn = isPub && !r.piRewritten && r.status !== 'rejected' && !(r.verified && r.isHardFraud)
+              const rewriteBtn = isPub && !r.piRewritten && !isLockedReq && r.status !== 'rejected' && !(r.verified && r.isHardFraud)
                 ? `<button class="btn-secondary btn-sm" data-rewrite-pub="${r.id}" title="来月1枠を犠牲にしてPIが徹夜で全面改稿＆安全承認">☕ 徹夜で直す</button>`
                 : '';
               const rewriteBadge = r.piRewritten ? '<span class="badge ok">☕PI徹夜改稿済</span>' : '';
               return `
                 <div class="slot-item" style="flex-direction:column;align-items:stretch;gap:6px;${isPub && r.riskLevel >= 3 ? 'border-color:#fca5a5;' : ''}">
                   <div class="member-name-row">
-                    <span style="font-size:12px;font-weight:800">[${r.kindLabel}] ${r.memberName}：${r.title}</span>
+                    <span style="font-size:12px;font-weight:800">[${r.kindLabel}] ${window.LabUtils.escapeHtml(r.memberName)}：${window.LabUtils.escapeHtml(r.title)}</span>
                     <span class="badge">${r.amount > 0 ? r.amount + '万円' : '無料'}</span>
                   </div>
-                  <div class="slot-sub">${isPub ? '予稿抜粋：' : '理由：'}${r.reason}</div>
-                  ${r.whistleNote ? `<div class="compat-note" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b">${r.whistleNote}</div>` : ''}
+                  <div class="slot-sub">${isPub ? '予稿抜粋：' : '理由：'}${window.LabUtils.escapeHtml(r.reason)}</div>
+                  ${r.whistleNote ? `<div class="compat-note" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b">${window.LabUtils.escapeHtml(r.whistleNote)}</div>` : ''}
                   <div class="member-name-row" style="flex-wrap:wrap;gap:4px">
                     <div style="display:flex;gap:4px;flex-wrap:wrap">${stBadge}${riskBadge}${verifyBadge}${rewriteBadge}</div>
                     <div style="display:flex;gap:4px;flex-wrap:wrap">
                       ${verifyBtn}
                       ${rewriteBtn}
-                      <button class="btn-primary btn-sm" data-approve-req="${r.id}" ${r.status === 'approved' ? 'disabled' : ''}>承認</button>
-                      <button class="btn-secondary btn-sm" data-reject-req="${r.id}" ${r.status === 'rejected' ? 'disabled' : ''}>却下</button>
+                      <button class="btn-primary btn-sm" data-approve-req="${r.id}" ${isLockedReq || r.status === 'approved' ? 'disabled' : ''}>承認</button>
+                      <button class="btn-secondary btn-sm" data-reject-req="${r.id}" ${isLockedReq || r.status === 'rejected' ? 'disabled' : ''}>却下</button>
                     </div>
                   </div>
                 </div>
@@ -468,7 +470,8 @@ window.LabUI = {
   // エンディング＆「裏の実験ノート（AAR）」モーダル
   showEndingAAR(state) {
     const end = state.ending;
-    const shareText = `【ラボ・スケール】化学R&D室長3年間の記録：称号『${end.title}』／累計利益 ${state.profit.toFixed(1)}億円／論文 ${state.papers}報／退職者 ${state.resignedCount}名 #ラボスケール`;
+    const gameUrl = (window.LabOnline && window.LabOnline.ONLINE_CONFIG && window.LabOnline.ONLINE_CONFIG.GAME_URL) || 'https://mor826.github.io/lab-scale/';
+    const shareText = `【ラボ・スケール】化学R&D室長3年間の記録：称号『${end.title}』／累計利益 ${state.profit.toFixed(1)}億円／学会・論文 ${state.pubsCount || 0}件／退職者 ${state.resignedCount}名 #ラボスケール ${gameUrl}`;
 
     const memberRows = state.members.map(m => `
       <tr>
@@ -575,14 +578,17 @@ window.LabUI = {
       </div>
     `;
 
+    const canReadArchive = (end.id !== 'dissolved') || (window.LabStorage.loadMeta().archiveUnlocked);
     const actionsHtml = `
-      <button id="btnOpenArchiveAAR" class="btn-secondary btn-block">📘 クリア特典『日本立憲連邦・産業R&D白書』を読む</button>
+      ${canReadArchive ? '<button id="btnOpenArchiveAAR" class="btn-secondary btn-block">📘 クリア特典『日本立憲連邦・産業R&D白書』を読む</button>' : ''}
       <button id="btnCopyFullLog" class="btn-secondary btn-block">📄 3年間の全記録・ログをまとめてコピー</button>
       <button id="btnCopyShare" class="btn-secondary btn-block">📋 X(140字)用ダイジェストをコピー</button>
       <button id="btnNewAfterEnd" class="btn-primary btn-block">もう一度、新しい研究室へ着任する</button>
     `;
 
     this.showEventModal('📊 3年間の総決算 ＆ 裏の実験ノート（AAR）', bodyHtml, actionsHtml, false);
+    const xBtn = document.getElementById('btnCloseEvent');
+    if (xBtn) xBtn.onclick = null;
 
     // クリップボードコピー（ローカルfile://環境でも動作するフォールバック付き）
     const copyTextSafe = (txt, btn, doneLabel) => {
@@ -602,7 +608,8 @@ window.LabUI = {
       }
     };
 
-    document.getElementById('btnOpenArchiveAAR').onclick = () => window.LabApp.openArchiveLazy();
+    const btnArc = document.getElementById('btnOpenArchiveAAR');
+    if (btnArc) btnArc.onclick = () => window.LabApp.openArchiveLazy();
     const btnSubRank = document.getElementById('btnSubmitRank');
     if (btnSubRank && window.LabOnline) {
       btnSubRank.onclick = async () => {

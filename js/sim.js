@@ -33,28 +33,34 @@ window.LabSim = {
         const fraudProb = (h.vanity >= 65 ? 0.38 : 0.05) + (h.deskBound >= 65 ? 0.32 : 0) + (gap >= 15 ? 0.25 : 0) + (h.social < 35 ? 0.18 : 0);
         const hasFraud = Math.random() < Math.min(0.85, fraudProb);
 
-        let draftSnippet = '実験条件・再現性（n=3）・誤差範囲・特許出願状況とも整然と記載されている。';
+        // 未精査時の予稿抜粋は「曖昧な違和感・通常要旨」にとどめ、決定打（fraudReason）は「🔬 データ確認」後に初開示する
+        const normalSnippets = [
+          '「目標物性の達成見込みおよび実験条件・考察をまとめた原稿です（確認をお願いします）」',
+          '「新規処方の再現性と基礎物性評価を中心に要旨を作成しました」',
+          '「既存品との比較データと考察を整理し、発表用予稿としてまとめました」'
+        ];
+        let draftSnippet = normalSnippets[Math.floor(Math.random() * normalSnippets.length)];
         let fraudReason = '';
         let isHardFraud = false; // true=ガチ捏造（徹夜改稿不可）/ false=知財ミス・論理飛躍（徹夜改稿可）
         if (hasFraud) {
           const allPatterns = [
             {
-              snip: '「極めて良好な直線性（R²=0.999）を確認」（※グラフから誤差棒と外れ値が不自然に消えている…）',
+              snip: '「極めて良好な直線性（R²=0.999）を確認」（※グラフが妙に綺麗すぎる気もする…）',
               reason: '都合の悪い測定点を勝手に除外し、n=1のデータを複数回測定したように捏造していた',
               hard: true
             },
             {
-              snip: '「圧倒的な優位性を実証！」（※添付のSEM画像が先月の別サンプルと酷似している…）',
+              snip: '「圧倒的な優位性を実証！」（※添付の顕微鏡写真、どこかで見たような…）',
               reason: '実験をしておらず、過去テーマの顕微鏡画像をトリミングして使い回していた（画像流用）',
               hard: true
             },
             {
-              snip: '「独自配合（成分A:42.5%, 触媒B:1.2%）により達成」（※特許出願前の核心レシピが丸見え…）',
+              snip: '「独自配合による大幅な性能改善を報告」（※詳細配合の記載範囲が少し気になる…）',
               reason: '社会人力不足により、特許未出願のコア配合比をそのまま社外発表原稿に書いていた',
               hard: false
             },
             {
-              snip: '「画期的な新原理を実証！」（※結論が飛躍しており、実験データの解釈が過剰に盛られている…）',
+              snip: '「画期的な新原理を実証！」（※結論の表現が少し強気すぎる気もする…）',
               reason: '見栄を張って考察を過剰に盛り、査読に耐えない論理飛躍の原稿を書いていた',
               hard: false
             }
@@ -62,7 +68,8 @@ window.LabSim = {
           // 学者気質が高い研究員は経費規定にはルーズでも、ガチの研究不正（捏造・画像流用）だけは絶対にしない
           const patterns = h.scholar >= 68 ? allPatterns.filter(p => !p.hard) : allPatterns;
           const picked = patterns[Math.floor(Math.random() * patterns.length)];
-          draftSnippet = picked.snip;
+          // 未精査で必ずヒントが出ると抜け道になるため、50%は通常要旨のまま・50%は曖昧な違和感のみ提示
+          draftSnippet = Math.random() < 0.5 ? picked.snip : normalSnippets[Math.floor(Math.random() * normalSnippets.length)];
           fraudReason = picked.reason;
           isHardFraud = picked.hard;
         }
@@ -173,7 +180,9 @@ window.LabSim = {
   executePIActions(state) {
     const results = [];
     const caughtIncidents = [];
-    let skippedMeeting = false;
+    const caughtMemberIds = new Set(); // 同一研究員への月2回視察による重複摘発ポップアップ防止
+    // 週順に関わらず会議欠席フラグを事前判定（第3週の欠席が第2週の視察にも効くように）
+    const skippedMeeting = state.schedule.some(s => s.skipped);
 
     // 決裁トレイの処理（未処理は自動保留＝却下扱い）
     const approvedEscapeMemberIds = new Set();
@@ -297,9 +306,8 @@ window.LabSim = {
 
     state.schedule.forEach(slot => {
       if (slot.skipped) {
-        skippedMeeting = true;
         state.trust = Math.max(0, state.trust - 7);
-        results.push(`⚡ 第${slot.week}週の「${slot.title}」を欠席してラボ張り付きを強行（事業部信頼 -7）。`);
+        results.push(`⚡ 第${slot.week}週の「${slot.skippedTitle || slot.title}」を欠席してラボ張り付きを強行（事業部信頼 -7）。`);
       }
 
       if (slot.kind === 'inspect' && slot.targetId) {
@@ -340,7 +348,8 @@ window.LabSim = {
           else if (isBlankNote) detail += ' ⚠️実験ノートが白紙に近い…';
 
           m.lastInspection = { month: state.turn, escaped: false, trueProgress: trueP, summary: detail };
-          if (isOverclaim || isBlankNote) {
+          if ((isOverclaim || isBlankNote) && !caughtMemberIds.has(m.id)) {
+            caughtMemberIds.add(m.id);
             caughtIncidents.push({
               memberId: m.id,
               themeId: theme.id,
@@ -389,7 +398,9 @@ window.LabSim = {
           state.trust = Math.max(0, state.trust - 5);
           results.push(`❌ 【追加予算稟議・即却下】「うちは大学じゃないんだぞ！学会聴講で特別予算が出るわけないだろ！」と東京本社役員に一蹴された（0円 / 信頼 -5）。`);
         } else if (reason === 'dr') {
-          if (state.trust >= 40) {
+          if (state.budgetPromises.some(p => p.kind === 'dr')) {
+            results.push(`⚠️ 【追加予算稟議・却下】既にDR開催の公約が進行中のため、二重申請は本社経理に差し戻された。`);
+          } else if (state.trust >= 40) {
             const gain = 80 + Math.floor(Math.random() * 21); // 80〜100万円
             state.budget += gain;
             state.budgetPromises.push({
@@ -404,7 +415,9 @@ window.LabSim = {
             results.push(`❌ 【追加予算稟議・却下】事業部信頼が低すぎるため、DR公約を信じてもらえなかった（0円 / 信頼 -5）。`);
           }
         } else if (reason === 'patent') {
-          if (state.trust >= 35) {
+          if (state.budgetPromises.some(p => p.kind === 'patent')) {
+            results.push(`⚠️ 【追加予算稟議・却下】既に特許出願の公約が進行中のため、二重申請は本社経理に差し戻された。`);
+          } else if (state.trust >= 35) {
             const gain = 50 + Math.floor(Math.random() * 21); // 50〜70万円
             state.budget += gain;
             state.budgetPromises.push({
@@ -584,7 +597,7 @@ window.LabSim = {
         if (h.deskBound >= 68 && !didBenchWork) {
           suspiciousFlags.push('試薬費極少');
         }
-        if (travelCost >= 12) {
+        if (travelCost >= 5) {
           suspiciousFlags.push('旅費高め');
         }
 
@@ -676,8 +689,8 @@ window.LabSim = {
       }
     });
 
-    // テーマ未割当メンバーの基本維持費＆月報
-    activeMembers.filter(m => !m.themeId).forEach(m => {
+    // テーマ未割当メンバーの基本維持費＆月報（労災停止中の二重課金を防止）
+    if (!isStanddown) activeMembers.filter(m => !m.themeId).forEach(m => {
       state.budget -= 3;
       m.lastReport = {
         month: state.turn,
@@ -772,11 +785,14 @@ window.LabSim = {
       window.LabState.addLog(state, '🕊️ 【停戦成立】遠征軍の奮戦で戦争が終結！戦後復興特需により特別予算+60万・工場友好+8。', 'good');
     }
 
-    // 事業部リクエストを適宜補充（平時は通常案件、ターン21以降は戦時緊急案件も優先提示）
+    // 事業部リクエストを適宜補充（シャッフルして後半テーマも偏りなく提示・戦時緊急案件は先頭優先）
     const usedReqIds = new Set(state.themes.map(t => t.reqId));
     const eligible = window.LAB_DATA.BUSINESS_REQUESTS.filter(r => !r.isWartime || state.turn >= 21);
-    const pool = eligible.filter(r => !usedReqIds.has(r.id));
-    // 戦時緊急案件が未着手ならリスト先頭へ
+    const pool = eligible.filter(r => !usedReqIds.has(r.id)).slice();
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
     pool.sort((a, b) => (b.isWartime ? 1 : 0) - (a.isWartime ? 1 : 0));
     state.availableRequests = (pool.length > 0 ? pool : eligible)
       .slice(0, 5)

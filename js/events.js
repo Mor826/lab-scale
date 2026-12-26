@@ -133,6 +133,8 @@ window.LabEvents = {
     });
     member.themeId = theme.id;
     state.themes.push(theme);
+    // 同一リクエストの重複立ち上げを防止するため候補リストから即除外
+    state.availableRequests = (state.availableRequests || []).filter(id => id !== draft.req.id);
 
     return { theme, decisionLabel };
   },
@@ -178,9 +180,10 @@ window.LabEvents = {
 
     // 1. 真の進捗不足（80%詐欺・未完成のまま上程）
     if (theme.trueProgress < 75) {
+      const origClaim = Math.round(theme.claimedProgress);
       state.trust = Math.max(0, state.trust - 14);
       theme.claimedProgress = Math.max(40, Math.round(theme.trueProgress));
-      const msg = `事業部レビューで再現性崩壊が発覚！申告進捗は${Math.round(theme.claimedProgress)}%だったが、実態は${Math.round(theme.trueProgress)}%の未完成データだった。`;
+      const msg = `事業部レビューで再現性崩壊が発覚！申告進捗は${origClaim}%だったが、実態は${Math.round(theme.trueProgress)}%の未完成データだった。`;
       window.LabState.addLog(state, `【レビュー炎上】『${theme.title}』：${msg}`, 'danger');
       window.LabState.addAAR(
         state,
@@ -194,8 +197,8 @@ window.LabEvents = {
     const maxSocial = Math.max(...effectiveMembers.map(m => m.hidden.social));
     if (maxSocial < 42 && !theme.piTranslated) {
       state.trust = Math.max(0, state.trust - 8);
-      theme.trueProgress = 82;
-      theme.claimedProgress = 85;
+      theme.trueProgress = Math.min(theme.trueProgress, 78);
+      theme.claimedProgress = 78; // 同ターン無限DR連打を防止（85%未満へ差し戻し）
       const msg = `${lead.name}が生のNMRスペクトルと専門用語だらけの資料を役員に提出。「結局これ儲かるの？」と一蹴され差し戻しになった。（※事前のPI「資料添削・通訳」か社会人力の高い相棒が必要！）`;
       window.LabState.addLog(state, `【資料不備】『${theme.title}』：役員に価値が伝わらず差し戻し。`, 'warn');
       window.LabState.addAAR(
@@ -215,12 +218,13 @@ window.LabEvents = {
         state.profit = +(state.profit + profitGain).toFixed(1);
         state.trust = Math.min(100, state.trust + 16);
         state.papers += 2;
+        state.pubsCount = (state.pubsCount || 0) + 2;
         theme.status = 'launched';
         theme.launchResult = `奇才の大逆転（+${profitGain}億）`;
         members.forEach((m, idx) => {
           m.motivation = Math.min(100, m.motivation + 18);
           if (m.periodStats) {
-            if (idx === 0) { m.periodStats.drPassCount += 1; m.periodStats.papers += 2; }
+            if (idx === 0) { m.periodStats.drPassCount += 1; m.periodStats.papers += 2; m.stats.totalPapers = (m.stats.totalPapers || 0) + 2; }
             else { m.periodStats.subContrib = (m.periodStats.subContrib || 0) + 1; }
           }
           m.themeId = null;
@@ -230,12 +234,13 @@ window.LabEvents = {
         return { outcome: 'miracle', title: 'セレンディピティ大逆転！', detail: msg, profitGain };
       }
       state.papers += 2;
+      state.pubsCount = (state.pubsCount || 0) + 2;
       state.trust = Math.max(0, state.trust - 6);
       theme.status = 'dropped';
       theme.launchResult = '論文2報のみ（事業化見送り）';
       members.forEach((m, idx) => {
         if (m.periodStats) {
-          if (idx === 0) m.periodStats.papers += 2;
+          if (idx === 0) { m.periodStats.papers += 2; m.stats.totalPapers = (m.stats.totalPapers || 0) + 2; }
           else m.periodStats.subContrib = (m.periodStats.subContrib || 0) + 1;
         }
         m.themeId = null;
@@ -281,6 +286,7 @@ window.LabEvents = {
     state.trust = Math.min(100, state.trust + 14);
     state.budget += 80; // 次期探索テーマ向け成功報酬予算
     state.papers += 1;
+    state.pubsCount = (state.pubsCount || 0) + 1;
     theme.status = 'launched';
     theme.launchResult = `事業化成功（+${profitGain}億）`;
     // ペア時：主担当が「修士」・サブが「課程博士（見栄っ張り or 社会人力低）」だと、博士が筆頭の手柄を搾取しようとする！
@@ -571,8 +577,9 @@ window.LabEvents = {
         messages.push(`💬 ${m.name}（自己${sg}→査定${g}）：${reply}`);
       }
 
-      // 実力があるのにC評価されたら転職危機！（正論の相対バランスFB等でモチベが残っていれば踏みとどまる）
-      if (g === 'C' && m.hidden.skill >= 65 && m.motivation <= 35) {
+      // 実力があるのにC評価されたら転職危機！（ただし日頃のPI信頼65以上ならギリギリ踏みとどまる）
+      const resignThreshold = (m.piTrust || 50) >= 65 ? 20 : 35;
+      if (g === 'C' && m.hidden.skill >= 65 && m.motivation <= resignThreshold) {
         m.resigned = true;
         state.resignedCount += 1;
         if (m.themeId) {

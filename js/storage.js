@@ -59,6 +59,14 @@ window.LabStorage = {
     }
   },
 
+  // 全エンディング（解散含む全7種）を図鑑へ記録
+  recordEnding(endingId) {
+    if (!endingId) return;
+    const meta = this.loadMeta();
+    if (!meta.endings.includes(endingId)) meta.endings.push(endingId);
+    try { localStorage.setItem(this.META_KEY, JSON.stringify(meta)); } catch (e) {}
+  },
+
   recordClear(endingId, isHard = false) {
     const meta = this.loadMeta();
     meta.clearedCount = (meta.clearedCount || 0) + 1;
