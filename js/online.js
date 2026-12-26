@@ -7,9 +7,9 @@ window.LabOnline = (() => {
   // =========================================================================
   const ONLINE_CONFIG = {
     // Google Analytics 4 の測定 ID（例: 'G-XXXXXXXXXX'）
-    GA4_MEASUREMENT_ID: '',
+    GA4_MEASUREMENT_ID: 'G-8C94B2601L',
     // Google Apps Script（ウェブアプリ）の公開 URL（例: 'https://script.google.com/macros/s/xxxx/exec'）
-    RANKING_API_URL: '',
+    RANKING_API_URL: 'https://script.google.com/macros/s/AKfycbyA2mhvlvNnuC7JCrWFlC4Z8nHBe3M2VQS6oHtts9nuR-8jna_xDuUfGND8PewFndvs/exec',
     // 公開URL（Xシェア文言などに使用）
     GAME_URL: 'https://mor826.github.io/lab-scale/'
   };
