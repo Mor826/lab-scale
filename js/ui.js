@@ -65,7 +65,10 @@ window.LabUI = {
 
     // 部署目標（3年間KPI）バー＋決裁トレイ（購買・外注・出張・予稿申請）
     const kpi = window.LAB_CONFIG.DEPT_KPI;
-    const drNow = state.drCount || 0;
+    const launchedNow = typeof state.launchedCount === 'number'
+      ? state.launchedCount
+      : (state.themes || []).filter(t => t.status === 'launched').length;
+    const launchGoal = kpi.launched || kpi.drCount || 3;
     const patNow = state.patents || 0;
     const pubNow = state.pubsCount || 0;
     const promises = state.budgetPromises || [];
@@ -87,7 +90,7 @@ window.LabUI = {
       <div class="card" style="padding:8px 10px;margin-bottom:10px;background:#f8fafc">
         <div class="palette-title" style="margin-bottom:4px">🎯 会社からの部署目標（3年間KPI） ${warBadge}</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px">
-          <span class="badge ${drNow >= kpi.drCount ? 'ok' : ''}">製品化会議(DR) ${drNow}/${kpi.drCount}</span>
+          <span class="badge ${launchedNow >= launchGoal ? 'ok' : ''}">事業化(顧客採用) ${launchedNow}/${launchGoal}</span>
           <span class="badge ${patNow >= kpi.patents ? 'ok' : ''}">特許出願 ${patNow}/${kpi.patents}</span>
           <span class="badge ${pubNow >= kpi.pubs ? 'ok' : ''}">学会/論文 ${pubNow}/${kpi.pubs}</span>
         </div>
@@ -210,13 +213,18 @@ window.LabUI = {
       const titles = {
         inspect: '抜き打ち視察する研究員を選択（出張逃げに注意）',
         one_on_one: '1on1面談する研究員を選択',
-        translate: '役員向け資料を添削・通訳する研究員を選択'
+        translate: '役員向け資料を添削・通訳する研究員を選択',
+        customer_visit: '顧客先へ同行・送り込む研究員を選択（※社会人力が低いと大炎上リスク！）'
       };
       pickerHtml = `
         <div class="target-picker">
           <div class="palette-title">${titles[this.pendingActionKind]}</div>
           <div class="target-list">
-            ${activeMembers.map(m => `<button class="target-chip" data-assign-target="${m.id}">${m.name}</button>`).join('')}
+            ${activeMembers.map(m => {
+              const th = m.themeId ? window.LabState.getThemeById(state, m.themeId) : null;
+              const subTag = (this.pendingActionKind === 'customer_visit' && th) ? ` (${th.title.slice(0, 8)}…)` : '';
+              return `<button class="target-chip" data-assign-target="${m.id}">${window.LabUtils.escapeHtml(m.name + subTag)}</button>`;
+            }).join('')}
             <button class="btn-ghost btn-sm" data-cancel-pick="1">キャンセル</button>
           </div>
         </div>
@@ -228,7 +236,7 @@ window.LabUI = {
       <div class="action-grid">
         <button class="action-btn" data-pick-action="inspect" ${disabled}>
           <span class="action-btn-title">🔍 抜き打ち視察</span>
-          <span class="action-btn-desc">真の進捗と実験実態を暴く</span>
+          <span class="action-btn-desc">真の進捗・スペックと実験実態を暴く</span>
         </button>
         <button class="action-btn" data-pick-action="one_on_one" ${disabled}>
           <span class="action-btn-title">💬 1on1面談</span>
@@ -240,11 +248,15 @@ window.LabUI = {
         </button>
         <button class="action-btn" data-pick-action="factory" ${disabled}>
           <span class="action-btn-title">🏭 工場立ち上げ支援</span>
-          <span class="action-btn-desc">工場出張で量産適性UP・友好+12</span>
+          <span class="action-btn-desc">工場出張で加工スペック＆友好UP</span>
         </button>
-        <button class="action-btn" data-pick-action="extra_budget" style="grid-column:1 / -1" ${disabled}>
-          <span class="action-btn-title">💰 東京本社へ追加予算稟議</span>
-          <span class="action-btn-desc">DR開催や特許出願を公約して特別予算（+50〜100万）をもぎ取る</span>
+        <button class="action-btn" data-pick-action="customer_visit" ${disabled}>
+          <span class="action-btn-title">🤝 顧客同行・仕様折衝</span>
+          <span class="action-btn-desc">研究員同行で真スペック判明＆緩和</span>
+        </button>
+        <button class="action-btn" data-pick-action="extra_budget" ${disabled}>
+          <span class="action-btn-title">💰 本社へ追加予算稟議</span>
+          <span class="action-btn-desc">DR/特許公約で特別予算(+50〜100万)</span>
         </button>
       </div>
       ${pickerHtml}
@@ -339,6 +351,7 @@ window.LabUI = {
     }
 
     const activeHtml = activeThemes.map(t => {
+      if (window.LabEvents && window.LabEvents.ensureThemeSpecs) window.LabEvents.ensureThemeSpecs(t);
       const members = t.memberIds.map(id => window.LabState.getMemberById(state, id)).filter(Boolean);
       const memberNames = members.map(m => `${m.name}(${m.attrs.degree}/${m.attrs.role})`).join(' ＋ ');
       let compatHtml = '';
@@ -348,6 +361,40 @@ window.LabUI = {
         const readyTag = pm >= 2 ? '<span class="badge ok">補完発動済</span>' : `<span class="badge warn">共同${pm}/2ヶ月(補完準備中)</span>`;
         compatHtml = `<div class="compat-note"><span class="badge ${c.tone}">ペア相性: ${c.label}</span> ${readyTag} ${c.notes.join(' / ')}</div>`;
       }
+
+      // 4項目顧客要求スペック表（営業暫定 vs 顧客真値）
+      let caseBadge = '<span class="badge muted">営業経由(未確認)</span>';
+      if (t.caseRevealed) {
+        if (t.customerCase === 'solid') caseBadge = '<span class="badge ok">🔥 本命案件</span>';
+        else if (t.customerCase === 'drift') caseBadge = '<span class="badge warn">⚠️ 営業伝言ズレ</span>';
+        else if (t.customerCase === 'vapor') caseBadge = '<span class="badge danger">💨 営業の空中戦</span>';
+      }
+      const specsHtml = Array.isArray(t.specs) ? `
+        <div class="spec-box">
+          <div class="spec-head">
+            <span>📋 顧客要求スペック（採用条件：全4項目クリア）</span>
+            <span>${caseBadge}</span>
+          </div>
+          <div class="spec-grid">
+            ${t.specs.map(sp => {
+              const targetVal = sp.revealed ? Math.round(sp.trueTarget) : Math.round(sp.salesTarget);
+              const curVal = Math.round(sp.claimed);
+              const pass = curVal >= targetVal;
+              const pct = Math.max(0, Math.min(100, Math.round((curVal / Math.max(1, targetVal)) * 100)));
+              const srcTag = sp.revealed ? '<span class="spec-src true">真</span>' : '<span class="spec-src sales">営?</span>';
+              return `
+                <div class="spec-cell ${pass ? 'pass' : 'fail'}">
+                  <div class="spec-row">
+                    <span class="spec-label">${window.LabUtils.escapeHtml(sp.label)}</span>
+                    <span class="spec-val">${curVal}/${targetVal} ${srcTag} ${pass ? '✅' : '❌'}</span>
+                  </div>
+                  <div class="spec-bar"><div class="spec-fill ${pass ? 'pass' : 'fail'}" style="width:${pct}%"></div></div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      ` : '';
 
       const canPairAdd = pairUnlocked && members.length === 1 && freeMembers.length > 0;
       const canPatent = !t.patentFiled && !t.rivalPreempted && t.claimedProgress >= 55;
@@ -373,6 +420,7 @@ window.LabUI = {
             </div>
             <div class="prog-bar"><div class="prog-fill" style="width:${Math.round(t.claimedProgress)}%"></div></div>
           </div>
+          ${specsHtml}
           ${compatHtml}
           <div class="theme-controls">
             <div class="budget-seg">

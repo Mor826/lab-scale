@@ -23,7 +23,8 @@ window.LabState = {
       papers: 0,                // 発表論文数
       pubsCount: 0,             // 学会発表＋論文投稿 合計数（KPI）
       patents: 0,               // 特許出願数（KPI）
-      drCount: 0,               // 製品化会議(DR)開催数（KPI）
+      drCount: 0,               // 製品化会議(DR)上程回数
+      launchedCount: 0,         // 事業化（顧客スペック全達成・採用）件数（KPI）
       resignedCount: 0,         // 退職者数
       recruitFrozen: false,     // 査読誌捏造スキャンダルによる大学推薦採用ルート凍結フラグ
       warPhase: 0,              // 時代の変化（0:平時 / 1:開戦・本土防衛 / 2:遠征軍派遣 / 3:停戦・復興特需）

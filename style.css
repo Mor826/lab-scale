@@ -776,6 +776,113 @@ html, body {
 }
 
 /* スタート画面 */
+/* 4項目顧客要求スペック表（テーマカード内 2x2グリッド） */
+.spec-box {
+  margin-top: 8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+}
+
+.spec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--bg-header);
+  margin-bottom: 6px;
+}
+
+.spec-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.spec-cell {
+  background: #fff;
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+
+.spec-cell.pass {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.spec-cell.fail {
+  border-color: #fecaca;
+  background: #fffafb;
+}
+
+.spec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  margin-bottom: 3px;
+}
+
+.spec-label {
+  font-weight: 700;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spec-val {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+  font-size: 10px;
+}
+
+.spec-src {
+  display: inline-block;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.spec-src.sales {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.spec-src.true {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.spec-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.spec-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.spec-fill.pass {
+  background: #16a34a;
+}
+
+.spec-fill.fail {
+  background: #dc2626;
+}
+
 .modal-start {
   padding: 20px 18px;
   text-align: center;

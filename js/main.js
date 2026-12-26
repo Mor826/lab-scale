@@ -85,7 +85,7 @@ window.LabApp = {
   openArchiveLazy() {
     const show = () => { if (window.LabArchive) window.LabArchive.open(); };
     if (window.LabArchive) return show();
-    window.LabUtils.loadScriptOnce('js/archive.js?v=20261227v4')
+    window.LabUtils.loadScriptOnce('js/archive.js?v=20261227v5')
       .then(show)
       .catch(() => alert('白書データの読み込みに失敗しました。'));
   },
@@ -927,9 +927,10 @@ window.LabApp = {
         const m = window.LabState.getMemberById(this.state, t.dataset.assignTarget);
         if (m && slot && window.LabUI.pendingActionKind) {
           const labels = {
-            inspect: { title: `🔍 抜き打ち視察：${m.name}`, sub: '実験台と実験ノートを確認' },
+            inspect: { title: `🔍 抜き打ち視察：${m.name}`, sub: '実験台・ノート・スペック実測を確認' },
             one_on_one: { title: `💬 1on1面談：${m.name}`, sub: 'モチベ回復＆方針調整' },
-            translate: { title: `📑 資料添削：${m.name}`, sub: '役員向けに翻訳・清書' }
+            translate: { title: `📑 資料添削：${m.name}`, sub: '役員向けに翻訳・清書' },
+            customer_visit: { title: `🤝 顧客同行：${m.name}`, sub: '顧客先へ同行し真スペック確認・仕様折衝' }
           };
           slot.kind = window.LabUI.pendingActionKind;
           slot.targetId = m.id;

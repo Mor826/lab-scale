@@ -48,6 +48,100 @@ window.LabEvents = {
     };
   },
 
+  // 4項目顧客要求スペック表の生成（営業暫定値 vs 顧客真値 ＋ 本命/ズレ/空中戦）
+  buildCustomerSpecs(req, distortMode) {
+    const defLabels = (window.LAB_DATA && window.LAB_DATA.DEFAULT_SPEC_LABELS) || {
+      prop: 'コア物性', proc: '加工・工程性', cost: 'コスト目標', dur: '耐久・信頼性'
+    };
+    const labels = (req && req.specLabels) ? Object.assign({}, defLabels, req.specLabels) : defLabels;
+    const isMajor = Boolean(req && req.isMajor);
+    const isWartime = Boolean(req && req.isWartime);
+
+    // 案件の正体：本命(solid) / 営業の伝言ゲーム・評価軸ズレ(drift) / 営業の空中戦・無理ゲー(vapor)
+    const r = Math.random();
+    let customerCase = 'solid';
+    if (isWartime) {
+      customerCase = r < 0.72 ? 'solid' : 'drift';
+    } else {
+      customerCase = r < 0.55 ? 'solid' : (r < 0.85 ? 'drift' : 'vapor');
+    }
+
+    const keys = ['prop', 'proc', 'cost', 'dur'];
+    const baseMin = isMajor ? 74 : 68;
+    const specs = keys.map(k => {
+      const salesTarget = baseMin + Math.floor(Math.random() * 9); // 68〜76（大型は74〜82）
+      const initCur = 18 + Math.floor(Math.random() * 10) - ((distortMode && distortMode !== 'normal' && (k === 'cost' || k === 'proc')) ? 6 : 0);
+      return {
+        key: k,
+        label: labels[k] || defLabels[k],
+        salesTarget,
+        trueTarget: salesTarget,
+        revealed: false, // false時は「営業暫定値」として表示
+        current: Math.max(8, initCur),
+        claimed: Math.max(8, initCur)
+      };
+    });
+
+    if (customerCase === 'solid') {
+      // 本命：営業理解と顧客本音のズレは小さい（±4）
+      specs.forEach(s => {
+        const delta = Math.floor(Math.random() * 9) - 4;
+        s.trueTarget = Math.max(58, Math.min(88, s.salesTarget + delta));
+      });
+    } else if (customerCase === 'drift') {
+      // 営業の伝言ゲーム：1項目が実はめちゃくちゃ厳しい(+12〜17)、別の1項目は実は緩い(-6〜10)
+      const hardPool = ['cost', 'proc', 'dur'];
+      const hardKey = hardPool[Math.floor(Math.random() * hardPool.length)];
+      const easyPool = keys.filter(k => k !== hardKey);
+      const easyKey = easyPool[Math.floor(Math.random() * easyPool.length)];
+      specs.forEach(s => {
+        if (s.key === hardKey) {
+          s.trueTarget = Math.min(92, s.salesTarget + 12 + Math.floor(Math.random() * 6));
+        } else if (s.key === easyKey) {
+          s.trueTarget = Math.max(55, s.salesTarget - (6 + Math.floor(Math.random() * 5)));
+        } else {
+          s.trueTarget = Math.max(58, Math.min(88, s.salesTarget + Math.floor(Math.random() * 7) - 3));
+        }
+      });
+    } else {
+      // 営業の空中戦（口約束・無理ゲー地雷）：コスト＋もう1項目が+16〜22の鬼基準
+      const secondPool = ['prop', 'proc', 'dur'];
+      const secondKey = secondPool[Math.floor(Math.random() * secondPool.length)];
+      specs.forEach(s => {
+        if (s.key === 'cost' || s.key === secondKey) {
+          s.trueTarget = Math.min(96, s.salesTarget + 16 + Math.floor(Math.random() * 7));
+        } else {
+          s.trueTarget = Math.min(90, s.salesTarget + 4 + Math.floor(Math.random() * 6));
+        }
+      });
+    }
+
+    const customerInterest = customerCase === 'solid' ? 42 : (customerCase === 'drift' ? 32 : 18);
+    return { specs, customerCase, customerInterest };
+  },
+
+  // 旧セーブデータ互換：specsが無いテーマへ自動補完
+  ensureThemeSpecs(theme) {
+    if (!theme) return null;
+    if (Array.isArray(theme.specs) && theme.specs.length === 4) {
+      if (!theme.sampleMilestones) theme.sampleMilestones = { m45: theme.trueProgress >= 45, m75: theme.trueProgress >= 75 };
+      return theme.specs;
+    }
+    const req = (window.LAB_DATA && window.LAB_DATA.BUSINESS_REQUESTS || []).find(r => r.id === theme.reqId);
+    const built = this.buildCustomerSpecs(req || { isMajor: theme.isMajor }, theme.distortMode || 'normal');
+    const progRatio = Math.max(0, Math.min(1, (theme.trueProgress || 0) / 100));
+    built.specs.forEach(s => {
+      s.current = Math.round(20 + progRatio * 68);
+      s.claimed = Math.round(20 + Math.max(progRatio, (theme.claimedProgress || 0) / 100) * 68);
+    });
+    theme.specs = built.specs;
+    theme.customerCase = built.customerCase;
+    theme.caseRevealed = false;
+    theme.customerInterest = built.customerInterest;
+    theme.sampleMilestones = { m45: (theme.trueProgress || 0) >= 45, m75: (theme.trueProgress || 0) >= 75 };
+    return theme.specs;
+  },
+
   // テーマを正式に立ち上げ（decision: 'force_must' | 'compromise' | 'allow_will'）
   commitThemeDraft(state, draft, decision) {
     const member = window.LabState.getMemberById(state, draft.memberId);
@@ -97,6 +191,7 @@ window.LabEvents = {
 
     member.motivation = Math.max(5, Math.min(100, member.motivation + motivDelta));
 
+    const builtSpecs = this.buildCustomerSpecs(draft.req, decision === 'force_must' ? 'normal' : draft.mode);
     const theme = {
       id: `t_${state.nextThemeSeq++}`,
       reqId: draft.req.id,
@@ -116,6 +211,11 @@ window.LabEvents = {
       claimedProgress: 0,
       mustFit,
       scaleScore,
+      specs: builtSpecs.specs,               // 4項目顧客要求スペック表（営業暫定 vs 顧客真値）
+      customerCase: builtSpecs.customerCase, // 'solid' | 'drift' | 'vapor'
+      caseRevealed: false,                   // 案件の本気度・空中戦が判明しているか
+      customerInterest: builtSpecs.customerInterest, // 顧客関心度(0〜100)
+      sampleMilestones: { m45: false, m75: false },  // サンプルワーク／中間報告の発火済フラグ
       piTranslated: false, // PIが資料添削・通訳済みか
       patentFiled: false,  // 特許出願済みか（製品化会議前に必須）
       strongPatent: false, // 真の進捗75%以上＋理学部/課程博士で出願した「強い基本特許」か
@@ -155,8 +255,9 @@ window.LabEvents = {
     window.LabState.addLog(state, `🛑 【テーマ自主撤退】『${theme.title}』を損切り中止した（事業部信頼-3 / 担当モチベ-8）。`, 'warn');
   },
 
-  // 事業化レビュー（デザインレビュー／製品化会議）＆スケールアップ判定
+  // 事業化レビュー（デザインレビュー／製品化会議）＆顧客採用（スペックイン）判定
   evaluateScaleUp(state, theme) {
+    this.ensureThemeSpecs(theme);
     const members = theme.memberIds.map(id => window.LabState.getMemberById(state, id)).filter(Boolean);
     const lead = members[0];
     if (!lead) return null;
@@ -219,6 +320,7 @@ window.LabEvents = {
         state.trust = Math.min(100, state.trust + 16);
         state.papers += 2;
         state.pubsCount = (state.pubsCount || 0) + 2;
+        state.launchedCount = (state.launchedCount || 0) + 1;
         theme.status = 'launched';
         theme.launchResult = `奇才の大逆転（+${profitGain}億）`;
         members.forEach((m, idx) => {
@@ -267,7 +369,37 @@ window.LabEvents = {
       return { outcome: 'fail_scale', title: '工場スケールアップ失敗（差し戻し）', detail: msg, profitGain: 0 };
     }
 
-    // 5. 事業化成功！（特許未出願は利益40%減／競合先願済みは35%減／真の進捗75%以上＋理学部/課程博士の「強い基本特許」のみ+25%！）
+    // 4.5. 顧客要求スペック（4項目）採用・スペックイン判定
+    const failedSpecs = (theme.specs || []).filter(s => Math.round(s.current) < Math.round(s.trueTarget));
+    if (failedSpecs.length > 0) {
+      failedSpecs.forEach(s => { s.revealed = true; s.claimed = Math.round(s.current); });
+      if (theme.customerCase === 'vapor' && failedSpecs.length >= 2) {
+        theme.caseRevealed = true;
+      }
+      state.trust = Math.max(0, state.trust - 5);
+      theme.trueProgress = Math.min(theme.trueProgress, 82);
+      theme.claimedProgress = 82; // 改良フェーズへ差し戻し（同ターン連打防止）
+      const failDetails = failedSpecs.map(s => {
+        const salesDiff = s.trueTarget - s.salesTarget;
+        const diffNote = salesDiff >= 6 ? `（営業説明は${s.salesTarget}だったが顧客本音は${s.trueTarget}！）` : '';
+        return `【${s.label}】実測${Math.round(s.current)} / 顧客要求${s.trueTarget}${diffNote}`;
+      }).join('、');
+      const vaporNote = (theme.customerCase === 'vapor' && theme.caseRevealed)
+        ? ' 💨しかも営業が口約束だけで持ってきた「空中戦案件」だったことが発覚！改良を続けるか損切り撤退か判断が必要だ。'
+        : '（※ペア補強・予算変更、またはPIスケジュール「🤝 顧客同行・仕様折衝」で要求緩和を狙えます）';
+      const msg = `工場試作は通ったが、顧客評価でスペック未達により不採用（差し戻し）！未達項目：${failDetails}。${vaporNote}`;
+      window.LabState.addLog(state, `❌ 【顧客不採用】『${theme.title}』は顧客スペック未達で差し戻し（${failedSpecs.map(s => s.label).join('・')}）。`, 'danger');
+      window.LabState.addAAR(
+        state,
+        `『${theme.title}』が顧客評価で不採用（スペック未達）`,
+        `未達：${failedSpecs.map(s => `${s.label}(${Math.round(s.current)}/${s.trueTarget})`).join(' / ')}。案件実態は「${theme.customerCase === 'vapor' ? '営業の空中戦' : (theme.customerCase === 'drift' ? '営業の伝言ズレ' : '本命')}」だった`
+      );
+      return { outcome: 'fail_customer_spec', title: '顧客評価・不採用（スペック未達）', detail: msg, profitGain: 0 };
+    }
+
+    // 5. 顧客採用（スペックイン）＆事業化成功！（特許未出願は利益40%減／競合先願済みは35%減／真の進捗75%以上＋理学部/課程博士の「強い基本特許」のみ+25%！）
+    (theme.specs || []).forEach(s => { s.revealed = true; });
+    theme.caseRevealed = true;
     let mult = scalePower >= 82 ? 1.15 : 0.9;
     let patentWarn = '';
     if (theme.rivalPreempted) {
@@ -281,14 +413,16 @@ window.LabEvents = {
       mult *= 1.25;
       patentWarn = ' ✨さらに理学部・課程博士の理論的ブレイクスルーにより「強い基本特許」が成立し、見込み利益が+25%上乗せされた！';
     }
-    const profitGain = +(theme.potentialProfit * mult).toFixed(1);
+    const vaporBonus = theme.customerCase === 'vapor' ? 0.5 : 0;
+    const profitGain = +(theme.potentialProfit * mult + vaporBonus).toFixed(1);
     state.profit = +(state.profit + profitGain).toFixed(1);
     state.trust = Math.min(100, state.trust + 14);
     state.budget += 80; // 次期探索テーマ向け成功報酬予算
     state.papers += 1;
     state.pubsCount = (state.pubsCount || 0) + 1;
+    state.launchedCount = (state.launchedCount || 0) + 1;
     theme.status = 'launched';
-    theme.launchResult = `事業化成功（+${profitGain}億）`;
+    theme.launchResult = `顧客採用・事業化（+${profitGain}億）`;
     // ペア時：主担当が「修士」・サブが「課程博士（見栄っ張り or 社会人力低）」だと、博士が筆頭の手柄を搾取しようとする！
     let stealNote = '';
     const leadIsMaster = members.length >= 2 && members[0].attrs.degree === '修士';
@@ -323,14 +457,15 @@ window.LabEvents = {
         m.themeId = null;
       });
     }
-    const msg = `工場の量産試作をクリアし、正式に製品化決定！見込み年間利益 +${profitGain}億円、次期探索ボーナス予算 +80万円を獲得した！${patentWarn}${stealNote}`;
-    window.LabState.addLog(state, `【事業化成功】『${theme.title}』が量産決定（+${profitGain}億円）！`, 'good');
+    const vaporMsg = vaporBonus > 0 ? ' 🏆なんと営業の空中戦だった超難関スペックを力技でねじ伏せ、特別評価（+0.5億）を獲得！' : '';
+    const msg = `工場試作と顧客の要求スペック4項目を全クリアし、正式に顧客採用（スペックイン）決定！見込み年間利益 +${profitGain}億円、次期探索ボーナス予算 +80万円を獲得した！${vaporMsg}${patentWarn}${stealNote}`;
+    window.LabState.addLog(state, `🎉 【顧客採用・事業化】『${theme.title}』がスペックイン達成（+${profitGain}億円）！`, 'good');
     window.LabState.addAAR(
       state,
-      `『${theme.title}』が事業化成功（+${profitGain}億円）`,
-      `担当：${members.map(m => m.name).join('＆')}。工場友好度${state.factoryRel}・量産適性${Math.round(theme.scaleScore)}でスケールアップの壁を突破`
+      `『${theme.title}』が顧客採用・事業化成功（+${profitGain}億円）`,
+      `担当：${members.map(m => m.name).join('＆')}。工場友好度${state.factoryRel}・顧客スペック4項目を全クリアしてスペックイン`
     );
-    return { outcome: 'success', title: '工場量産クリア・事業化決定！', detail: msg, profitGain };
+    return { outcome: 'success', title: '顧客採用（スペックイン）・事業化決定！', detail: msg, profitGain };
   },
 
   // 抜き打ち視察での現行犯摘発（過大申告・実験ノート白紙）の処分を実行
@@ -341,7 +476,10 @@ window.LabEvents = {
 
     m.stats.totalCaughtCount = (m.stats.totalCaughtCount || 0) + 1;
     if (m.periodStats) m.periodStats.caughtCount = (m.periodStats.caughtCount || 0) + 1;
-    if (th) th.claimedProgress = Math.round(th.trueProgress);
+    if (th) {
+      th.claimedProgress = Math.round(th.trueProgress);
+      (th.specs || []).forEach(s => { s.claimed = Math.round(s.current); });
+    }
 
     if (choice === 'hr_transfer') {
       // 2回目以降の再犯：人事部・コンプラ委員会へ正式エスカレーション（他部署へ配置転換）

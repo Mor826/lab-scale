@@ -13,6 +13,14 @@ window.LAB_DATA = {
   LAST_NAMES: ['佐藤', '高橋', '伊藤', '渡辺', '中村', '小林', '加藤', '吉田', '山田', '佐々木', '松本', '井上', '木村', '林', '斎藤', '清水'],
   FIRST_NAMES: ['健一', '美咲', '誠', '智子', '大輔', '直樹', '裕子', '拓也', '真由美', '翔太', '理恵', '剛', '陽介', '彩', '浩二', '恵'],
 
+  // 顧客要求スペック表のデフォルト項目名（4項目）
+  DEFAULT_SPEC_LABELS: {
+    prop: 'コア物性',
+    proc: '加工・工程性',
+    cost: 'コスト目標',
+    dur:  '耐久・信頼性'
+  },
+
   // 事業部からの大枠リクエスト（Must）
   BUSINESS_REQUESTS: [
     {
@@ -23,6 +31,7 @@ window.LAB_DATA = {
       reqField: '有機専攻',
       reqRole: '合成系',
       potentialProfit: 1.8, // 事業化成功時の見込み年間利益（億円）
+      specLabels: { prop: '撥水角', proc: '塗工性', cost: '原料コスト', dur: '耐摩耗性' },
       piGuides: [
         { id: 'pragmatic', label: '既存設備とコスト最優先で代替樹脂を3処方絞ってくれ', bias: 'must' },
         { id: 'balanced',  label: '性能と量産性のバランスを見て実用候補を探してほしい', bias: 'balance' },
@@ -44,6 +53,7 @@ window.LAB_DATA = {
       reqField: '無機専攻',
       reqRole: '物性・分析系',
       potentialProfit: 2.4,
+      specLabels: { prop: '熱伝導率', proc: '押出成形性', cost: 'フィラー原価', dur: '熱衝撃1000h' },
       piGuides: [
         { id: 'pragmatic', label: '安価な汎用無機フィラーの配合最適化で量産性を確保して', bias: 'must' },
         { id: 'balanced',  label: '界面設計と成形性の両立を目指して条件を詰めてくれ', bias: 'balance' },
@@ -65,6 +75,7 @@ window.LAB_DATA = {
       reqField: '有機専攻',
       reqRole: '物性・分析系',
       potentialProfit: 3.0,
+      specLabels: { prop: '低誘電率', proc: '製膜歩留まり', cost: 'モノマー原価', dur: '耐熱・低CTE' },
       piGuides: [
         { id: 'pragmatic', label: '既存モノマーの共重合で歩留まりと低誘電を両立させて', bias: 'must' },
         { id: 'balanced',  label: '分子設計とフィルム評価を並行して進めてほしい', bias: 'balance' },
@@ -86,6 +97,7 @@ window.LAB_DATA = {
       reqField: '有機専攻',
       reqRole: '合成系',
       potentialProfit: 1.5,
+      specLabels: { prop: 'ガスバリア性', proc: 'インフレ成形', cost: '現行比コスト', dur: '生分解・衛生' },
       piGuides: [
         { id: 'pragmatic', label: '既存成形機で破れずに巻ける加工性とコストを最優先に', bias: 'must' },
         { id: 'balanced',  label: '生分解性とバリア性のトレードオフを現実的に解いて', bias: 'balance' },
@@ -107,6 +119,7 @@ window.LAB_DATA = {
       reqField: '無機専攻',
       reqRole: '合成系',
       potentialProfit: 3.5,
+      specLabels: { prop: 'イオン伝導度', proc: '連続炉焼成', cost: '原料単価', dur: '大気耐湿性' },
       piGuides: [
         { id: 'pragmatic', label: '焼成温度を下げて工場の連続炉で量産できる処方に絞って', bias: 'must' },
         { id: 'balanced',  label: 'イオン伝導度と耐湿性の妥協点を見極めてほしい', bias: 'balance' },
@@ -128,6 +141,7 @@ window.LAB_DATA = {
       reqField: '無機専攻',
       reqRole: '合成系',
       potentialProfit: 2.2,
+      specLabels: { prop: 'メタン化活性', proc: '担持・造粒性', cost: '貴金属削減', dur: '耐硫黄1000h' },
       piGuides: [
         { id: 'pragmatic', label: '貴金属を減らしつつ耐被毒性を上げる実用触媒を作って', bias: 'must' },
         { id: 'balanced',  label: '活性と寿命のバランスを実排ガス模擬条件で検証して', bias: 'balance' },
@@ -149,6 +163,7 @@ window.LAB_DATA = {
       reqField: '有機専攻',
       reqRole: '合成系',
       potentialProfit: 2.8,
+      specLabels: { prop: '破壊靭性', proc: '巻回粘度', cost: '樹脂コスト', dur: '70MPa耐疲労' },
       piGuides: [
         { id: 'pragmatic', label: '既存硬化剤ベースで粘度と靭性を工場基準に収めてくれ', bias: 'must' },
         { id: 'balanced',  label: '界面密着性と成形速度のバランスを探ってほしい', bias: 'balance' },
@@ -171,6 +186,7 @@ window.LAB_DATA = {
       reqRole: '合成系',
       potentialProfit: 4.8,
       isMajor: true,
+      specLabels: { prop: 'EUV解像感度', proc: '現像液適性', cost: '錯体原価', dur: '保存安定性' },
       piGuides: [
         { id: 'pragmatic', label: '半導体工場の既存現像液で使える安定処方を最優先に', bias: 'must' },
         { id: 'balanced',  label: '感度と保存安定性の両立を合成・分析連携で解いてくれ', bias: 'balance' },
@@ -192,6 +208,7 @@ window.LAB_DATA = {
       reqField: '有機専攻',
       reqRole: '物性・分析系',
       potentialProfit: 2.0,
+      specLabels: { prop: '高屈折率', proc: '射出成形・臭気', cost: 'モノマー原価', dur: '耐黄変性' },
       piGuides: [
         { id: 'pragmatic', label: '工場の臭気クレームが出ない低臭モノマー設計を徹底して', bias: 'must' },
         { id: 'balanced',  label: '屈折率と耐熱黄変のバランスを系統評価してくれ', bias: 'balance' },
@@ -214,6 +231,7 @@ window.LAB_DATA = {
       reqRole: '合成系',
       potentialProfit: 4.5,
       isMajor: true,
+      specLabels: { prop: '超断熱性能', proc: '常圧乾燥適性', cost: '乾燥プロセス費', dur: '耐屈曲・粉落' },
       piGuides: [
         { id: 'pragmatic', label: '常圧乾燥で割れない低コスト量産プロセスを確立してくれ', bias: 'must' },
         { id: 'balanced',  label: '断熱性能と柔軟性の両立を狙うハイブリッド設計で頼む', bias: 'balance' },
@@ -235,6 +253,7 @@ window.LAB_DATA = {
       reqField: '無機専攻',
       reqRole: '物性・分析系',
       potentialProfit: 2.3,
+      specLabels: { prop: '熱電指数ZT', proc: '焼結炉適性', cost: 'レアアースレス', dur: '電極接合耐久' },
       piGuides: [
         { id: 'pragmatic', label: '安価な汎用酸化物で既存焼結炉に乗る組成に絞ってくれ', bias: 'must' },
         { id: 'balanced',  label: '発電効率と電極接合の信頼性をバランスよく詰めてほしい', bias: 'balance' },
@@ -256,6 +275,7 @@ window.LAB_DATA = {
       reqField: '有機専攻',
       reqRole: '物性・分析系',
       potentialProfit: 2.1,
+      specLabels: { prop: '比剛性・軽量', proc: '混練・反り抑制', cost: '分散剤コスト', dur: '耐衝撃・耐熱' },
       piGuides: [
         { id: 'pragmatic', label: '既存の二軸押出機で凝集せず混練できる分散剤を見つけて', bias: 'must' },
         { id: 'balanced',  label: '軽量化・剛性・成形反りのトレードオフを実測で解いてくれ', bias: 'balance' },
@@ -277,6 +297,7 @@ window.LAB_DATA = {
       reqField: '有機専攻',
       reqRole: '合成系',
       potentialProfit: 2.5,
+      specLabels: { prop: '絶縁破壊強度', proc: '押出スコーチ', cost: '添加剤コスト', dur: '30年耐水トリー' },
       piGuides: [
         { id: 'pragmatic', label: '既存の連続架橋ラインでスコーチ（焼け）しない配合を最優先に', bias: 'must' },
         { id: 'balanced',  label: '長期耐水トリー性と押出加工性の両立を目指して', bias: 'balance' },
@@ -298,6 +319,7 @@ window.LAB_DATA = {
       reqField: '無機専攻',
       reqRole: '合成系',
       potentialProfit: 2.6,
+      specLabels: { prop: 'Li選択吸着率', proc: 'カラム造粒強度', cost: '吸着材原価', dur: '100回耐酸溶出' },
       piGuides: [
         { id: 'pragmatic', label: '造粒強度と耐酸溶解性を確保してカラム連続運転に耐える形へ', bias: 'must' },
         { id: 'balanced',  label: '吸着容量と繰り返し寿命のバランスを実液模擬で検証して', bias: 'balance' },
@@ -319,6 +341,7 @@ window.LAB_DATA = {
       reqField: '無機専攻',
       reqRole: '物性・分析系',
       potentialProfit: 3.1,
+      specLabels: { prop: '低抵抗・薄膜', proc: 'ピンホール0', cost: 'スラリー原価', dur: '200℃熱収縮' },
       piGuides: [
         { id: 'pragmatic', label: 'ピンホールゼロの塗工スラリー安定性と低コスト化を最優先で', bias: 'must' },
         { id: 'balanced',  label: '薄膜化・耐熱性・イオン透過性の三立を狙ってくれ', bias: 'balance' },
@@ -342,6 +365,7 @@ window.LAB_DATA = {
       potentialProfit: 4.2,
       isMajor: true,
       isWartime: true,
+      specLabels: { prop: '電波吸収帯域', proc: 'プレス成形性', cost: '国産原料原価', dur: '戦場耐候・衝撃' },
       piGuides: [
         { id: 'pragmatic', label: '戦線が待っている。既存工場ラインで今すぐ量産できる処方最優先だ', bias: 'must' },
         { id: 'balanced',  label: '吸収性能と耐候・量産性のバランスを最速で詰めてくれ', bias: 'balance' },
@@ -365,6 +389,7 @@ window.LAB_DATA = {
       potentialProfit: 3.8,
       isMajor: true,
       isWartime: true,
+      specLabels: { prop: '低温弾性', proc: '注型・硬化性', cost: '調達コスト', dur: '同盟国-30℃規格' },
       piGuides: [
         { id: 'pragmatic', label: '同盟国の評価規格にも合うよう、低温物性と安全性を徹底確認して', bias: 'must' },
         { id: 'balanced',  label: '極寒脆化の防止と成形性の両立を急ピッチで進めてくれ', bias: 'balance' },

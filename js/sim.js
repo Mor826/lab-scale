@@ -344,11 +344,19 @@ window.LabSim = {
             : '担当テーマなし（文献整理中）';
           const isOverclaim = Boolean(theme && gap >= 15);
           const isBlankNote = Boolean(theme && m.hidden.deskBound >= 68 && m.stats.totalMonthsNoBench > 0 && !(m.watchMonths > 0));
+          let specFudgeCount = 0;
+          if (theme && Array.isArray(theme.specs)) {
+            theme.specs.forEach(sp => {
+              if ((sp.claimed - sp.current) >= 10) specFudgeCount += 1;
+              sp.claimed = Math.round(sp.current);
+            });
+          }
           if (isOverclaim) detail += ' ⚠️深刻な過大申告を検出！';
+          else if (specFudgeCount > 0) detail += ` ⚠️顧客スペック${specFudgeCount}項目でデータ水増しを検出！`;
           else if (isBlankNote) detail += ' ⚠️実験ノートが白紙に近い…';
 
           m.lastInspection = { month: state.turn, escaped: false, trueProgress: trueP, summary: detail };
-          if ((isOverclaim || isBlankNote) && !caughtMemberIds.has(m.id)) {
+          if ((isOverclaim || isBlankNote || specFudgeCount > 0) && !caughtMemberIds.has(m.id)) {
             caughtMemberIds.add(m.id);
             caughtIncidents.push({
               memberId: m.id,
@@ -389,8 +397,84 @@ window.LabSim = {
         state.trust = Math.min(100, state.trust + 4);
         state.themes.filter(t => t.status === 'active').forEach(t => {
           t.scaleScore = Math.min(100, t.scaleScore + 6);
+          if (Array.isArray(t.specs)) {
+            const procSpec = t.specs.find(s => s.key === 'proc');
+            if (procSpec) {
+              procSpec.current = Math.min(110, procSpec.current + 8);
+              procSpec.claimed = Math.max(procSpec.claimed, Math.round(procSpec.current));
+            }
+          }
         });
-        results.push(`🏭 【工場立ち上げ支援・根回し】製造現場へ出張し試作立ち上げを支援！工場友好+12・信頼+4・全テーマ量産適性+6。`);
+        results.push(`🏭 【工場立ち上げ支援・根回し】製造現場へ出張し試作立ち上げを支援！工場友好+12・信頼+4・全テーマ量産適性+6＆加工スペック+8。`);
+      } else if (slot.kind === 'customer_visit' && slot.targetId) {
+        const m = window.LabState.getMemberById(state, slot.targetId);
+        if (!m || m.resigned) return;
+        const theme = m.themeId ? window.LabState.getThemeById(state, m.themeId) : null;
+        if (!theme) {
+          results.push(`🤝 【顧客同行】${m.name}に担当テーマがないため、一般的な技術紹介のみ実施した。`);
+          return;
+        }
+        window.LabEvents.ensureThemeSpecs(theme);
+        const h = m.hidden;
+        const caseLabels = { solid: '本命案件（ガチ引き合い）', drift: '営業の伝言ズレ（評価軸違い）', vapor: '営業の空中戦（口約束・超難関）' };
+        if (h.social >= 65) {
+          // 社会人力高：全項目真値開示＋案件正体見抜き＋最も厳しい項目の仕様緩和！
+          theme.specs.forEach(s => { s.revealed = true; });
+          theme.caseRevealed = true;
+          theme.customerInterest = Math.min(100, (theme.customerInterest || 30) + 22);
+          const hardest = [...theme.specs].sort((a, b) => (b.trueTarget - b.current) - (a.trueTarget - a.current))[0];
+          let relaxNote = '';
+          if (hardest) {
+            const cut = 6 + Math.floor(Math.random() * 4);
+            hardest.trueTarget = Math.max(55, hardest.trueTarget - cut);
+            relaxNote = `さらに「${hardest.label}」の顧客要求を -${cut}（目標${hardest.trueTarget}）へ緩和交渉に成功！`;
+          }
+          results.push(`🤝 【顧客同行・神折衝】${m.name}が顧客の技術担当と意気投合！『${theme.title}』の真スペック全4項目と案件実態【${caseLabels[theme.customerCase]}】を完全把握。${relaxNote}`);
+        } else if (h.social >= 45) {
+          // 社会人力標準：未判明2項目開示＋正体把握（全判明済なら微緩和）
+          const unrevealed = theme.specs.filter(s => !s.revealed);
+          theme.caseRevealed = true;
+          theme.customerInterest = Math.min(100, (theme.customerInterest || 30) + 12);
+          if (unrevealed.length > 0) {
+            const opened = unrevealed.slice(0, 2);
+            opened.forEach(s => { s.revealed = true; });
+            const openText = opened.map(s => `${s.label}:${s.trueTarget}${s.trueTarget - s.salesTarget >= 6 ? '(営業値より厳!)' : ''}`).join('／');
+            results.push(`🤝 【顧客同行・ヒアリング】${m.name}と顧客先を訪問し『${theme.title}』の真スペック（${openText}）と案件実態【${caseLabels[theme.customerCase]}】を確認した。`);
+          } else {
+            const hardest = [...theme.specs].sort((a, b) => (b.trueTarget - b.current) - (a.trueTarget - a.current))[0];
+            if (hardest) hardest.trueTarget = Math.max(55, hardest.trueTarget - 4);
+            results.push(`🤝 【顧客同行・仕様折衝】${m.name}と再訪問し、「${hardest ? hardest.label : '要求仕様'}」の基準を -4 ほど微緩和してもらった。`);
+          }
+        } else {
+          // 社会人力低：顧客の前でやらかして大混乱！
+          if (m.periodStats) {
+            m.periodStats.ruleViolations = (m.periodStats.ruleViolations || 0) + 1;
+            m.periodStats.piCare = (m.periodStats.piCare || 0) + 1;
+          }
+          if (h.scholar >= 60) {
+            const targetSpec = theme.specs.find(s => s.key === 'prop') || theme.specs[0];
+            targetSpec.trueTarget = Math.min(98, targetSpec.trueTarget + 7);
+            targetSpec.revealed = true;
+            theme.customerInterest = Math.min(100, (theme.customerInterest || 30) + 5);
+            results.push(`💥 【顧客同行・大風呂敷】${m.name}（社会人力低・学者肌）が顧客の前で「理論的にはもっと出せますよ！」と勝手に約束！『${theme.title}』の「${targetSpec.label}」要求値が逆に +7（目標${targetSpec.trueTarget}）へ跳ね上がった！`);
+            window.LabState.addAAR(
+              state,
+              `${m.name}が顧客への技術同行に出席`,
+              `社会人力不足のまま送り込んだ結果、顧客の前で勝手に「もっと出せます」と大風呂敷を広げ要求スペックを吊り上げてしまった`
+            );
+          } else {
+            state.trust = Math.max(0, state.trust - 6);
+            theme.customerInterest = Math.max(0, (theme.customerInterest || 30) - 14);
+            const randSpec = theme.specs[Math.floor(Math.random() * theme.specs.length)];
+            randSpec.trueTarget = Math.min(98, randSpec.trueTarget + 5);
+            results.push(`💥 【顧客同行・大炎上】${m.name}（社会人力低）が顧客の評価法に「その測定器、校正ズレてますよ」とケチをつけ先方が激怒！信頼-6・関心急落、さらに仕様交渉が混乱し「${randSpec.label}」基準が厳格化（+5）された！`);
+            window.LabState.addAAR(
+              state,
+              `顧客先との技術打ち合わせで仕様確認が紛糾`,
+              `社会人力の低い${m.name}を顧客同行させた結果、先方の評価方法を論破して激怒させ、条件がさらに厳しくなった`
+            );
+          }
+        }
       } else if (slot.kind === 'extra_budget') {
         const reason = slot.targetId || 'dr';
         if (!state.budgetPromises) state.budgetPromises = [];
@@ -472,6 +556,7 @@ window.LabSim = {
 
     // 各アクティブテーマの月次進捗と経費計算（安全活動月間中はスキップ！）
     if (!isStanddown) activeThemes.forEach(theme => {
+      window.LabEvents.ensureThemeSpecs(theme);
       const members = theme.memberIds.map(id => window.LabState.getMemberById(state, id)).filter(m => m && !m.resigned);
       if (members.length === 0) return;
 
@@ -482,6 +567,8 @@ window.LabSim = {
       }
 
       let monthProgressGain = 0;
+      const specDelta = { prop: 0, proc: 0, cost: 0, dur: 0 };
+      let hasBluffer = false;
 
       members.forEach(m => {
         const h = m.hidden;
@@ -509,6 +596,27 @@ window.LabSim = {
           ? (4.5 + h.skill * 0.14) * bCfg.mult * fieldBonus * motivFactor
           : (0.8 + h.skill * 0.02);
         monthProgressGain += rawGain;
+
+        // 4項目顧客スペックの月次成長（専門性・学位・性格がそのまま反映）
+        if (didBenchWork) {
+          specDelta.prop += (4.8 + h.skill * 0.085) * bCfg.mult * (m.attrs.faculty === '理学部' ? 1.25 : 0.94) * (m.attrs.role === '合成系' ? 1.12 : 1.0) * fieldBonus * motivFactor;
+          const facFactor = 0.85 + (state.factoryRel / 250);
+          let procGain = (4.2 + h.skill * 0.06) * bCfg.mult * (m.attrs.faculty === '工学部' ? 1.35 : 0.84) * facFactor * motivFactor;
+          if (h.scholar >= 68) procGain -= 1.8; // 学者肌は特殊条件に走って加工性が伸びない
+          specDelta.proc += procGain;
+
+          let costGain = (4.4 + (100 - h.spender) * 0.05) * (m.attrs.degree === '社会人博士' ? 1.25 : 1.0) * (theme.budgetLevel === 'high' ? 0.88 : 1.06) * motivFactor;
+          if (h.scholar >= 68 || h.spender >= 70) costGain -= 3.8; // 貴金属触媒や高純度試薬でコスト悪化！
+          specDelta.cost += costGain;
+
+          specDelta.dur += (4.5 + h.skill * 0.06) * bCfg.mult * (m.attrs.role === '物性・分析系' ? 1.28 : 0.92) * (m.attrs.faculty === '工学部' ? 1.14 : 1.0) * ((underWatch || h.deskBound < 55) ? 1.08 : 0.85) * motivFactor;
+        } else {
+          specDelta.prop += 0.6;
+          specDelta.proc += 0.4;
+          specDelta.cost += 0.5;
+          specDelta.dur += 0.4;
+        }
+        if (!underWatch && h.vanity >= 65) hasBluffer = true;
 
         // 学者気質が高いと量産適性がじわじわ下がる（高価なレア試薬や特殊条件に走る）
         if (h.scholar >= 68 && didBenchWork) {
@@ -668,19 +776,71 @@ window.LabSim = {
           );
         } else if (pairCompat.score >= 16 && Math.random() < 0.4) {
           theme.scaleScore = Math.min(100, theme.scaleScore + 5);
+          specDelta.prop += 2; specDelta.proc += 2.5; specDelta.dur += 2;
           window.LabState.addLog(
             state,
-            `✨ 【良ペア連携】『${theme.title}』で${members[0].name}と${members[1].name}の合成×分析が噛み合い、量産適性が向上！`,
+            `✨ 【良ペア連携】『${theme.title}』で${members[0].name}と${members[1].name}の合成×分析が噛み合い、量産適性と顧客スペックが向上！`,
             'good'
           );
         }
       }
+
+      // 4項目顧客スペック反映（見栄っ張りがいる場合は自己申告値を盛る）
+      const pairScale = members.length >= 2 ? 0.72 : 1.0; // ペア時は2人合算が過剰にならないよう0.72倍でバランス調整
+      (theme.specs || []).forEach(sp => {
+        const d = (specDelta[sp.key] || 0) * pairScale;
+        sp.current = Math.max(5, Math.min(115, sp.current + d));
+        if (hasBluffer && sp.current < sp.salesTarget) {
+          sp.claimed = Math.min(110, Math.max(Math.round(sp.current), Math.round(sp.current + 10 + Math.random() * 6)));
+        } else {
+          sp.claimed = Math.round(sp.current);
+        }
+      });
 
       // 進捗反映
       const prevClaimed = theme.claimedProgress;
       theme.trueProgress = Math.min(100, theme.trueProgress + monthProgressGain);
       const maxClaim = Math.max(...members.map(m => m.lastReport.claimedProgress));
       theme.claimedProgress = Math.min(100, Math.max(Math.round(theme.trueProgress), maxClaim));
+
+      // サンプルワーク（進捗45%）＆中間報告（進捗75%）による顧客真値判明・仕様変更イベント
+      if (!theme.sampleMilestones) theme.sampleMilestones = { m45: false, m75: false };
+      const triggerCustomerFeedback = (milestoneLabel, revealCount, changeProb) => {
+        theme.customerInterest = Math.min(100, (theme.customerInterest || 30) + (revealCount === 1 ? 14 : 16));
+        const unrevealed = (theme.specs || []).filter(s => !s.revealed);
+        const opened = unrevealed.slice(0, revealCount);
+        opened.forEach(s => { s.revealed = true; });
+        const notes = opened.map(s => {
+          const gap = s.trueTarget - s.salesTarget;
+          if (gap >= 8) return `${s.label}:真値${s.trueTarget}（営業値${s.salesTarget}より大幅厳格!）`;
+          if (gap <= -6) return `${s.label}:真値${s.trueTarget}（営業値より実は緩い）`;
+          return `${s.label}:真値${s.trueTarget}`;
+        });
+        let specChangeText = '';
+        if (Math.random() < changeProb) {
+          const pool = theme.specs || [];
+          const pick = pool[Math.floor(Math.random() * pool.length)];
+          if (pick) {
+            const up = 4 + Math.floor(Math.random() * 4);
+            pick.trueTarget = Math.min(96, pick.trueTarget + up);
+            pick.revealed = true;
+            specChangeText = ` ⚠️さらに顧客から仕様変更！「実機ラインに向けて『${pick.label}』を+${up}（目標${pick.trueTarget}）へ引き上げてほしい」`;
+          }
+        }
+        const openMsg = notes.length > 0 ? `判明スペック：${notes.join('／')}。` : '顧客の関心がさらに高まった。';
+        window.LabState.addLog(
+          state,
+          `📦 【${milestoneLabel}】『${theme.title}』で顧客へサンプル報告を実施！${openMsg}${specChangeText}`,
+          specChangeText ? 'warn' : 'info'
+        );
+      };
+      if (theme.trueProgress >= 45 && !theme.sampleMilestones.m45) {
+        theme.sampleMilestones.m45 = true;
+        triggerCustomerFeedback('初回サンプルワーク', 1, 0.28);
+      } else if (theme.trueProgress >= 75 && !theme.sampleMilestones.m75) {
+        theme.sampleMilestones.m75 = true;
+        triggerCustomerFeedback('顧客中間報告', 2, 0.38);
+      }
 
       if (Math.abs(theme.claimedProgress - prevClaimed) <= 3 && theme.claimedProgress >= 75 && theme.claimedProgress < 95) {
         theme.stagnantMonths += 1;
