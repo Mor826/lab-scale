@@ -1,0 +1,673 @@
+// 3段伝言ゲーム・半期査定・事業部無茶振り・スケールアップ判定・AAR生成
+window.LabEvents = {
+  // 3段伝言ゲーム：部下が立ててきた目標案（曲解）を生成
+  generateThemeDraft(req, piGuide, member) {
+    const h = member.hidden;
+    let mode = 'normal';
+    let pushbackLine = '';
+
+    // PIの方針が自由寄りのときほど曲解しやすい
+    const freeBonus = piGuide.bias === 'will' ? 14 : (piGuide.bias === 'balance' ? 4 : -6);
+
+    const scores = [
+      { mode: 'scholar', val: h.scholar + freeBonus + (member.attrs.faculty === '理学部' ? 10 : 0) },
+      { mode: 'desk',    val: h.deskBound + freeBonus },
+      { mode: 'spender', val: h.spender + freeBonus + (member.attrs.faculty === '工学部' ? 6 : 0) },
+      { mode: 'lowSoc',  val: (100 - h.social) + freeBonus }
+    ];
+    scores.sort((a, b) => b.val - a.val);
+
+    // 閾値を超えると曲解が発生
+    if (scores[0].val >= 66) {
+      mode = scores[0].mode;
+    }
+
+    const proposalText = req.proposals[mode] || req.proposals.normal;
+    const isDistorted = mode !== 'normal';
+
+    if (mode === 'scholar') {
+      pushbackLine = `「でも私はこれがやりたいんで。……それは私に${member.attrs.field}の基礎研究をやるなということですか？」`;
+    } else if (mode === 'desk') {
+      pushbackLine = '「いきなり手を動かすのは非効率です！まずは十分な文献調査と体制づくりが先決では？」';
+    } else if (mode === 'spender') {
+      pushbackLine = '「今の古い設備じゃ無理ですって！投資をケチって成果だけ求めるんですか？」';
+    } else if (mode === 'lowSoc') {
+      pushbackLine = '「えっ、この書き方で普通に伝わりませんか？事業部の細かい事情までは知りませんよ。」';
+    } else {
+      pushbackLine = '「承知しました。事業部のコスト条件と私の専門が重なるラインで進めます。」';
+    }
+
+    return {
+      req,
+      piGuide,
+      memberId: member.id,
+      mode,
+      isDistorted,
+      proposalText,
+      pushbackLine
+    };
+  },
+
+  // テーマを正式に立ち上げ（decision: 'force_must' | 'compromise' | 'allow_will'）
+  commitThemeDraft(state, draft, decision) {
+    const member = window.LabState.getMemberById(state, draft.memberId);
+    if (!member) return null;
+
+    let mustFit = draft.isDistorted ? 38 : 88; // 事業部適合度（0〜100）
+    let scaleScore = draft.isDistorted ? 35 : 75; // 量産適性
+    let motivDelta = 0;
+    let finalGoal = draft.proposalText;
+    let decisionLabel = 'そのまま承認';
+
+    if (decision === 'force_must') {
+      decisionLabel = '差し戻して事業ニーズへ強制修正';
+      mustFit = 88;
+      scaleScore = 76;
+      finalGoal = draft.req.proposals.normal + '（※PI差し戻しにより修正）';
+      if (draft.isDistorted) {
+        motivDelta = -18;
+        member.piTrust = Math.max(0, member.piTrust - 12);
+        window.LabState.addLog(state, `${member.name}の目標案を差し戻し。「${draft.pushbackLine.replace(/[「」]/g, '')}」と強い不満を示した。`, 'warn');
+        window.LabState.addAAR(
+          state,
+          `${member.name}が事業部方針に沿ったテーマ『${draft.req.title}』を開始`,
+          `実際は${member.name}が曲解案を差し戻されて激怒し、モチベーションが急落していた`
+        );
+      }
+    } else if (decision === 'compromise') {
+      decisionLabel = '折衷案で合意';
+      mustFit = draft.isDistorted ? 64 : 85;
+      scaleScore = draft.isDistorted ? 58 : 74;
+      motivDelta = draft.isDistorted ? -4 : 4;
+      window.LabState.addLog(state, `${member.name}と折衷案で『${draft.req.title}』を立ち上げた。`, 'info');
+    } else {
+      decisionLabel = '本人の目標をそのまま承認';
+      motivDelta = draft.isDistorted ? 14 : 6;
+      if (draft.isDistorted) {
+        window.LabState.addLog(state, `${member.name}の独自解釈テーマを黙認して着工。本人は上機嫌だが事業部ウケが懸念される。`, 'warn');
+        window.LabState.addAAR(
+          state,
+          `『${draft.req.title}』をテーマ承認（本人裁量）`,
+          `実際は事業ニーズから大きく逸脱した「${draft.mode}」寄りのアングラ研究になっていた`
+        );
+      } else {
+        window.LabState.addLog(state, `${member.name}が事業ニーズに合致したテーマ『${draft.req.title}』を立ち上げた。`, 'good');
+      }
+    }
+
+    member.motivation = Math.max(5, Math.min(100, member.motivation + motivDelta));
+
+    const theme = {
+      id: `t_${state.nextThemeSeq++}`,
+      reqId: draft.req.id,
+      title: draft.req.title,
+      division: draft.req.division,
+      reqField: draft.req.reqField,
+      reqRole: draft.req.reqRole,
+      potentialProfit: draft.req.potentialProfit,
+      isMajor: Boolean(draft.req.isMajor),
+      goalText: finalGoal,
+      corpMust: draft.req.mustDesc,
+      piGuideText: draft.piGuide.label,
+      distortMode: decision === 'force_must' ? 'normal' : draft.mode,
+      memberIds: [member.id],
+      budgetLevel: 'normal',
+      trueProgress: 0,
+      claimedProgress: 0,
+      mustFit,
+      scaleScore,
+      piTranslated: false, // PIが資料添削・通訳済みか
+      patentFiled: false,  // 特許出願済みか（製品化会議前に必須）
+      strongPatent: false, // 真の進捗75%以上＋理学部/課程博士で出願した「強い基本特許」か
+      pairMonths: 0,       // ペア共同研究の継続月数（2ヶ月以上でペア補完・ロット耐性発動）
+      rivalPatentTurns: draft.req.isMajor ? (8 + Math.floor(Math.random() * 4)) : (10 + Math.floor(Math.random() * 5)), // 競合の特許先願まで残月数
+      rivalPreempted: false, // 競合に特許先願されたか
+      status: 'active',    // 'active' | 'launched' | 'dropped'
+      launchResult: null,
+      stagnantMonths: 0
+    };
+
+    // 既存テーマから外す
+    state.themes.forEach(t => {
+      t.memberIds = t.memberIds.filter(id => id !== member.id);
+    });
+    member.themeId = theme.id;
+    state.themes.push(theme);
+
+    return { theme, decisionLabel };
+  },
+
+  // テーマ自主撤退（損切り）
+  dropTheme(state, theme) {
+    if (!theme || theme.status !== 'active') return;
+    theme.status = 'dropped';
+    theme.launchResult = 'PI判断で自主撤退（損切り）';
+    state.trust = Math.max(0, state.trust - 3);
+    theme.memberIds.forEach(mid => {
+      const m = window.LabState.getMemberById(state, mid);
+      if (m) {
+        m.motivation = Math.max(5, m.motivation - 8);
+        m.themeId = null;
+      }
+    });
+    window.LabState.addLog(state, `🛑 【テーマ自主撤退】『${theme.title}』を損切り中止した（事業部信頼-3 / 担当モチベ-8）。`, 'warn');
+  },
+
+  // 事業化レビュー（デザインレビュー／製品化会議）＆スケールアップ判定
+  evaluateScaleUp(state, theme) {
+    const members = theme.memberIds.map(id => window.LabState.getMemberById(state, id)).filter(Boolean);
+    const lead = members[0];
+    if (!lead) return null;
+
+    // ペア補完が有効か（DR直前レンタル相棒を防止：共同研究2ヶ月以上で有効）
+    const pairReady = members.length >= 2 && (theme.pairMonths || 0) >= 2;
+    const effectiveMembers = pairReady ? members : [lead];
+
+    // デザインレビュー（製品化会議）への上程回数を客観エビデンス＆部署KPIに記録
+    // ※ペア時は先頭（主担当・筆頭）をDR主担当、2人目（サブ）を「支援/共著」として区別
+    state.drCount = (state.drCount || 0) + 1;
+    members.forEach((m, idx) => {
+      if (!m.periodStats) m.periodStats = { spend: 0, papers: 0, conferences: 0, patents: 0, drCount: 0, drPassCount: 0, subContrib: 0, ruleViolations: 0, piCare: 0, caughtCount: 0 };
+      if (idx === 0) {
+        m.periodStats.drCount += 1;
+        m.stats.totalDrCount = (m.stats.totalDrCount || 0) + 1;
+      } else {
+        m.periodStats.subContrib = (m.periodStats.subContrib || 0) + 1;
+      }
+    });
+
+    // 1. 真の進捗不足（80%詐欺・未完成のまま上程）
+    if (theme.trueProgress < 75) {
+      state.trust = Math.max(0, state.trust - 14);
+      theme.claimedProgress = Math.max(40, Math.round(theme.trueProgress));
+      const msg = `事業部レビューで再現性崩壊が発覚！申告進捗は${Math.round(theme.claimedProgress)}%だったが、実態は${Math.round(theme.trueProgress)}%の未完成データだった。`;
+      window.LabState.addLog(state, `【レビュー炎上】『${theme.title}』：${msg}`, 'danger');
+      window.LabState.addAAR(
+        state,
+        `『${theme.title}』を事業部レビューへ上程`,
+        `裏では真の進捗が${Math.round(theme.trueProgress)}%しかなく、再現性崩壊が役員の前で露呈した`
+      );
+      return { outcome: 'fail_fake', title: '再現性崩壊・レビュー炎上', detail: msg, profitGain: 0 };
+    }
+
+    // 2. 資料が読めない（社会人力低＋PI未添削 ※ペア補完は共同研究2ヶ月以上のみ有効）
+    const maxSocial = Math.max(...effectiveMembers.map(m => m.hidden.social));
+    if (maxSocial < 42 && !theme.piTranslated) {
+      state.trust = Math.max(0, state.trust - 8);
+      theme.trueProgress = 82;
+      theme.claimedProgress = 85;
+      const msg = `${lead.name}が生のNMRスペクトルと専門用語だらけの資料を役員に提出。「結局これ儲かるの？」と一蹴され差し戻しになった。（※事前のPI「資料添削・通訳」か社会人力の高い相棒が必要！）`;
+      window.LabState.addLog(state, `【資料不備】『${theme.title}』：役員に価値が伝わらず差し戻し。`, 'warn');
+      window.LabState.addAAR(
+        state,
+        `『${theme.title}』が事業部レビューで差し戻し`,
+        `実は中身は有望だったが、${lead.name}の社会人力不足により資料が解読不能だった`
+      );
+      return { outcome: 'fail_slide', title: '資料が読めず役員一蹴', detail: msg, profitGain: 0 };
+    }
+
+    // 3. 学者暴走・事業ニーズ逸脱（論文にはなるが会社は儲からない）
+    if (theme.mustFit < 48) {
+      const topSkill = Math.max(...members.map(m => m.hidden.skill));
+      if (topSkill >= 86 && Math.random() < 0.45) {
+        // 奇才のセレンディピティ大逆転！
+        const profitGain = Math.round(theme.potentialProfit * 1.4);
+        state.profit = +(state.profit + profitGain).toFixed(1);
+        state.trust = Math.min(100, state.trust + 16);
+        state.papers += 2;
+        theme.status = 'launched';
+        theme.launchResult = `奇才の大逆転（+${profitGain}億）`;
+        members.forEach((m, idx) => {
+          m.motivation = Math.min(100, m.motivation + 18);
+          if (m.periodStats) {
+            if (idx === 0) { m.periodStats.drPassCount += 1; m.periodStats.papers += 2; }
+            else { m.periodStats.subContrib = (m.periodStats.subContrib || 0) + 1; }
+          }
+          m.themeId = null;
+        });
+        const msg = `事業部の当初要望とは別物だったが、${lead.name}の突飛な発想が新市場を切り拓く大ブレイクスルーに！役員が手のひらを返して量産決定（見込み利益 +${profitGain}億円）！`;
+        window.LabState.addLog(state, `【大逆転事業化】『${theme.title}』が+${profitGain}億円の大型案件に化けた！`, 'good');
+        return { outcome: 'miracle', title: 'セレンディピティ大逆転！', detail: msg, profitGain };
+      }
+      state.papers += 2;
+      state.trust = Math.max(0, state.trust - 6);
+      theme.status = 'dropped';
+      theme.launchResult = '論文2報のみ（事業化見送り）';
+      members.forEach((m, idx) => {
+        if (m.periodStats) {
+          if (idx === 0) m.periodStats.papers += 2;
+          else m.periodStats.subContrib = (m.periodStats.subContrib || 0) + 1;
+        }
+        m.themeId = null;
+      });
+      const msg = `「学術的には素晴らしいが、コストが現行の4倍で工場では作れない」と事業化見送り。国際論文は2報通ったが利益はゼロに終わった。`;
+      window.LabState.addLog(state, `【事業化見送り】『${theme.title}』は論文のみとなりテーマ終了。`, 'warn');
+      return { outcome: 'paper_only', title: '学術評価のみ・事業化見送り', detail: msg, profitGain: 0 };
+    }
+
+    // 4. 工場スケールアップの壁（量産適性＋工場友好度）
+    // ※理学部のみ（工学部不在、またはペア継続2ヶ月未満の直前レンタル）だと単一試薬ロットn=3で工場原料に負けるリスクあり
+    const hasEng = effectiveMembers.some(m => m.attrs.faculty === '工学部');
+    const sciOnlyLotFail = !hasEng && theme.scaleScore < 85 && Math.random() < 0.30;
+    const scalePower = theme.scaleScore * 0.6 + state.factoryRel * 0.45 + (pairReady ? 12 : 0) + (hasEng ? 8 : 0);
+    if (scalePower < 58 || sciOnlyLotFail) {
+      state.factoryRel = Math.max(0, state.factoryRel - 8);
+      theme.trueProgress = 80;
+      theme.claimedProgress = 82;
+      theme.scaleScore += 16; // 次回に向けて改善
+      const msg = sciOnlyLotFail
+        ? `「理論的には正しい挙動です」と高純度・単一試薬ロット（n=3）のデータしか取っていなかったため、工場の安価な工業用原料ロットへ切り替えた瞬間に再現性が崩壊し差し戻し！（※工学部の絨毯爆撃ペアで完全回避可能）`
+        : `フラスコでは99%成功したが、工場のパイロット釜へ入れた瞬間に発熱・ゲル化して配管が詰まった！製造部から差し戻し。（※工場立ち上げ支援・ペア補完で改善可能）`;
+      window.LabState.addLog(state, `【工場の壁】『${theme.title}』がスケールアップ試験で差し戻し！`, 'warn');
+      return { outcome: 'fail_scale', title: '工場スケールアップ失敗（差し戻し）', detail: msg, profitGain: 0 };
+    }
+
+    // 5. 事業化成功！（特許未出願は利益40%減／競合先願済みは35%減／真の進捗75%以上＋理学部/課程博士の「強い基本特許」のみ+25%！）
+    let mult = scalePower >= 82 ? 1.15 : 0.9;
+    let patentWarn = '';
+    if (theme.rivalPreempted) {
+      mult *= 0.65;
+      patentWarn = ' ⚠️なお、先行して同盟国競合に基本特許を押さえられていたためライセンス料が嵩み、見込み利益が35%減少した。';
+    } else if (!theme.patentFiled) {
+      mult *= 0.6;
+      state.trust = Math.max(0, state.trust - 6);
+      patentWarn = ' ⚠️ただし特許未出願のまま製品化したため知財部から厳重注意！競合に即模倣され利益が40%減少した。';
+    } else if (theme.strongPatent) {
+      mult *= 1.25;
+      patentWarn = ' ✨さらに理学部・課程博士の理論的ブレイクスルーにより「強い基本特許」が成立し、見込み利益が+25%上乗せされた！';
+    }
+    const profitGain = +(theme.potentialProfit * mult).toFixed(1);
+    state.profit = +(state.profit + profitGain).toFixed(1);
+    state.trust = Math.min(100, state.trust + 14);
+    state.budget += 80; // 次期探索テーマ向け成功報酬予算
+    state.papers += 1;
+    theme.status = 'launched';
+    theme.launchResult = `事業化成功（+${profitGain}億）`;
+    // ペア時：主担当が「修士」・サブが「課程博士（見栄っ張り or 社会人力低）」だと、博士が筆頭の手柄を搾取しようとする！
+    let stealNote = '';
+    const leadIsMaster = members.length >= 2 && members[0].attrs.degree === '修士';
+    const subIsGreedyPhd = members.length >= 2 && members[1].attrs.degree === '課程博士' && (members[1].hidden.vanity >= 60 || members[1].hidden.social < 48);
+    if (leadIsMaster && subIsGreedyPhd && Math.random() < 0.75) {
+      const master = members[0];
+      const phd = members[1];
+      master.motivation = Math.max(5, master.motivation - 14);
+      phd.motivation = Math.min(100, phd.motivation + 15);
+      if (master.periodStats) master.periodStats.subContrib = (master.periodStats.subContrib || 0) + 1;
+      if (phd.periodStats) {
+        phd.periodStats.drPassCount += 1;
+        phd.periodStats.papers += 1;
+        phd.periodStats.stoleCredit = (phd.periodStats.stoleCredit || 0) + 1;
+      }
+      master.themeId = null;
+      phd.themeId = null;
+      stealNote = ` 💢なお、サブの${phd.name}（課程博士）が「理論を指導したのは博士の私だ」と主張し、主担当だった${master.name}（修士）の筆頭実績を横取りした！`;
+      window.LabState.addLog(state, `💢 【学歴ヒエラルキー搾取】${phd.name}（課程博士）が『${theme.title}』の筆頭実績を${master.name}（修士）から横取りした！`, 'danger');
+      window.LabState.addAAR(
+        state,
+        `『${theme.title}』の筆頭成果者として${phd.name}（課程博士）が表彰`,
+        `実際は${master.name}（修士）が泥臭く仕上げた成果だったが、学歴ヒエラルキーを盾に${phd.name}が筆頭を搾取していた`
+      );
+    } else {
+      members.forEach((m, idx) => {
+        m.motivation = Math.min(100, m.motivation + 15);
+        if (m.periodStats) {
+          if (idx === 0) { m.periodStats.drPassCount += 1; m.periodStats.papers += 1; }
+          else { m.periodStats.subContrib = (m.periodStats.subContrib || 0) + 1; }
+        }
+        m.themeId = null;
+      });
+    }
+    const msg = `工場の量産試作をクリアし、正式に製品化決定！見込み年間利益 +${profitGain}億円、次期探索ボーナス予算 +80万円を獲得した！${patentWarn}${stealNote}`;
+    window.LabState.addLog(state, `【事業化成功】『${theme.title}』が量産決定（+${profitGain}億円）！`, 'good');
+    window.LabState.addAAR(
+      state,
+      `『${theme.title}』が事業化成功（+${profitGain}億円）`,
+      `担当：${members.map(m => m.name).join('＆')}。工場友好度${state.factoryRel}・量産適性${Math.round(theme.scaleScore)}でスケールアップの壁を突破`
+    );
+    return { outcome: 'success', title: '工場量産クリア・事業化決定！', detail: msg, profitGain };
+  },
+
+  // 抜き打ち視察での現行犯摘発（過大申告・実験ノート白紙）の処分を実行
+  resolveCaughtIncident(state, incident, choice) {
+    const m = window.LabState.getMemberById(state, incident.memberId);
+    const th = window.LabState.getThemeById(state, incident.themeId);
+    if (!m) return;
+
+    m.stats.totalCaughtCount = (m.stats.totalCaughtCount || 0) + 1;
+    if (m.periodStats) m.periodStats.caughtCount = (m.periodStats.caughtCount || 0) + 1;
+    if (th) th.claimedProgress = Math.round(th.trueProgress);
+
+    if (choice === 'hr_transfer') {
+      // 2回目以降の再犯：人事部・コンプラ委員会へ正式エスカレーション（他部署へ配置転換）
+      m.resigned = true;
+      m.transferred = true;
+      if (th) th.memberIds = th.memberIds.filter(id => id !== m.id);
+      m.themeId = null;
+      state.trust = Math.max(0, state.trust - 4);
+      window.LabState.getActiveMembers(state).forEach(other => {
+        other.motivation = Math.min(100, other.motivation + 6);
+        other.piTrust = Math.min(100, other.piTrust + 6);
+      });
+      window.LabState.addLog(state, `🏛️ 【人事案件・配置転換】虚偽報告・ノート不備の再犯により${m.name}を人事部へ報告、他部署へ配置転換した（管理責任で信頼-4 / 現場メンバーの納得感UP）。`, 'danger');
+      window.LabState.addAAR(
+        state,
+        `${m.name}が期中で本社総務部へ異動（配置転換）`,
+        `実験ノート不備・過大申告の再犯がPIに摘発され、人事案件としてラボから正式に外された`
+      );
+    } else if (choice === 'strict_watch') {
+      m.watchMonths = 3;
+      m.motivation = Math.max(5, m.motivation - 18);
+      m.piTrust = Math.max(0, m.piTrust - 12);
+      m.stats.totalRuleViolations = (m.stats.totalRuleViolations || 0) + 1;
+      if (m.periodStats) m.periodStats.ruleViolations = (m.periodStats.ruleViolations || 0) + 1;
+      window.LabState.addLog(state, `💢 【厳重注意＆監視】${m.name}の虚偽報告を厳重注意！進捗を真値(${incident.trueProgress}%)へ強制修正し、3ヶ月間の毎朝ノート提出を命じた。`, 'danger');
+    } else if (choice === 'remove_theme') {
+      if (th) th.memberIds = th.memberIds.filter(id => id !== m.id);
+      m.themeId = null;
+      m.motivation = Math.max(5, m.motivation - 14);
+      m.stats.totalRuleViolations = (m.stats.totalRuleViolations || 0) + 1;
+      if (m.periodStats) m.periodStats.ruleViolations = (m.periodStats.ruleViolations || 0) + 1;
+      window.LabState.addLog(state, `🔄 【担当解除】${m.name}を『${th ? th.title : ''}』の担当から外し、進捗を真値へ修正した。`, 'warn');
+    } else {
+      // ソフト是正
+      m.motivation = Math.max(5, m.motivation - 5);
+      if (m.periodStats) m.periodStats.piCare = (m.periodStats.piCare || 0) + 1;
+      window.LabState.addLog(state, `🤝 【ソフト是正】${m.name}と個別面談し進捗を真値へ修正。再発しないよう注意を促した。`, 'info');
+    }
+  },
+
+  // 研究員の「自己評価（S/A/B/C）」と自己PRコメントを生成
+  generateSelfEvaluation(state, m) {
+    const ps = m.periodStats || { spend: 0, papers: 0, conferences: 0, patents: 0, drCount: 0, drPassCount: 0, subContrib: 0, ruleViolations: 0, piCare: 0, caughtCount: 0 };
+    const h = m.hidden;
+    const theme = m.themeId ? window.LabState.getThemeById(state, m.themeId) : null;
+    const claimP = theme ? Math.round(theme.claimedProgress) : 0;
+    const subCnt = ps.subContrib || 0;
+
+    // 客観スコア＋見栄バイアスで自己評価を決定（サブ担当・共著は通常控えめ。見栄っ張りだけ図々しく盛る）
+    const subWeight = h.vanity >= 75 ? 20 : 8;
+    let selfScore = ps.drPassCount * 36 + ps.drCount * 12 + (ps.patents || 0) * 14 + ps.papers * 16 + ps.conferences * 7 + subCnt * subWeight + (claimP * 0.2);
+    selfScore += (h.vanity - 50) * 0.55 + (h.scholar >= 70 && ps.papers > 0 ? 12 : 0);
+
+    let grade = 'B';
+    if (selfScore >= 68) grade = 'S';
+    else if (selfScore >= 44) grade = 'A';
+    else if (selfScore < 18) grade = 'C';
+
+    // 主担当の大型実績（DR通過・筆頭論文・特許）がなく、サブ支援だけの人は見栄っ張り以外Sを主張しない
+    if (grade === 'S' && ps.drPassCount === 0 && ps.papers === 0 && h.vanity < 75) {
+      grade = 'A';
+    }
+
+    // 今期に現行犯摘発（虚偽報告・白紙ノート）を受けていた場合、さすがにSやAは主張できない
+    const caught = ps.caughtCount || 0;
+    if (caught >= 1) {
+      grade = (caught >= 2 || (ps.ruleViolations || 0) >= 2) ? 'C' : 'B';
+    }
+
+    let comment = '';
+    if (caught >= 1) {
+      comment = h.social < 38
+        ? '実験ノートの件は認識している。これ以上のコメントはない。'
+        : `今期は実験ノート・進捗報告の件でご迷惑をおかけしました……。来期は気を引き締めます（自己評価${grade}）。`;
+    } else if (h.social < 38) {
+      comment = grade === 'S' || grade === 'A'
+        ? 'やった。評価制度のフォーマットが冗長なので詳細は省略。'
+        : '特に書くことがない。実験の邪魔をしないでほしい。';
+    } else if (h.deskBound >= 65 && h.vanity >= 65) {
+      comment = `学会・展示会での発信（${ps.conferences}件）と緻密な先行調査により次世代戦略の礎を築きました。当然${grade}評価と認識しています！`;
+    } else if (subCnt > 0 && ps.drPassCount === 0 && ps.papers === 0) {
+      comment = h.vanity >= 75
+        ? `共著・支援枠（${subCnt}件）ではありますが、実質私が裏で全部回したようなものです！${grade}評価をお願いします！`
+        : `今期は主にペア業務のサポート・共著（${subCnt}件）として貢献しました。控えめに自己評価${grade}としています。`;
+    } else if (h.scholar >= 68 && ps.papers > 0) {
+      comment = `今期は論文${ps.papers}報の成果を出しました。学術的価値は極めて高く、${grade}評価に値すると考えます。`;
+    } else if (ps.drPassCount > 0) {
+      comment = `デザインレビューを通過し事業化へ繋げられました（DR通過${ps.drPassCount}件）。チームへの貢献を評価いただけると嬉しいです。`;
+    } else if (ps.drCount > 0) {
+      comment = `製品化会議（DR）へ${ps.drCount}回上程し、量産課題を洗い出しました。妥当な評価をお願いします。`;
+    } else {
+      comment = `担当テーマの進捗（申告${claimP}%）を着実に積み上げました。来期は製品化会議を目指します。`;
+    }
+
+    return { grade, comment, ps };
+  },
+
+  // 評価フィードバック（FB）コメント選択肢
+  EVAL_FEEDBACKS: [
+    { id: 'standard',  label: '特記事項なし（標準伝達）' },
+    { id: 'fraud',     label: '研究不正未遂・虚偽報告で高評価がつくわけがない' },
+    { id: 'output',    label: '客観的業績の積み上げが足りない（成果不足）' },
+    { id: 'roi',       label: '達成成果と投入資源（経費）のバランスで評価' },
+    { id: 'rules',     label: '会社の基本ルールを守れない者には高評価不可' },
+    { id: 'contrib',   label: '自分の貢献と他人（PI等）の貢献を混同しないように' },
+    { id: 'balance',   label: '努力は認めるが部署・全社の相対バランスによる' }
+  ],
+
+  // 半期査定の適用（CIC式相対評価バランス ＋ FBコメント適合判定 ＋ 部下のゴネ反応）
+  applySemiannualEval(state, grades, selfGrades = {}, feedbacks = {}) {
+    // 今月着任したばかりの新人は査定対象外とする
+    const active = window.LabState.getActiveMembers(state).filter(m => (m.joinedTurn || 1) < state.turn);
+    const messages = [];
+    const sMember = active.find(m => grades[m.id] === 'S');
+    const rankNum = { S: 4, A: 3, B: 2, C: 1 };
+    const balancePt = { S: 2, A: 1, B: 0, C: -1 };
+
+    // 1. CIC式相対評価バランスチェック（合計 > 0 で人事部から指導・PI信頼低下）
+    const totalBalance = active.reduce((acc, m) => acc + (balancePt[grades[m.id] || 'B'] || 0), 0);
+    if (totalBalance > 0) {
+      const trustLoss = totalBalance * 6;
+      state.trust = Math.max(0, state.trust - trustLoss);
+      messages.push(`🏛️ 【人事部より指導】評価分布が甘すぎます（バランス +${totalBalance}）。相対評価の原則違反としてPI評価が減点された（事業部信頼 -${trustLoss}）。`);
+    }
+
+    // 口だけマン（実験嫌い高＆地力低）をSにした場合、他の実務派の士気が下がる
+    const unfairS = sMember && sMember.hidden.deskBound >= 68 && sMember.hidden.skill < 55;
+
+    active.forEach(m => {
+      const g = grades[m.id] || 'B';
+      const sg = selfGrades[m.id] || 'B';
+      const fb = feedbacks[m.id] || 'standard';
+      const ps = m.periodStats || { spend: 0, papers: 0, conferences: 0, patents: 0, drCount: 0, drPassCount: 0, ruleViolations: 0, piCare: 0 };
+      const gap = rankNum[g] - rankNum[sg];
+
+      m.stats.evalHistory.push(`${window.LabState.formatDate(state.turn)}:${g}(自:${sg})`);
+      if (g === 'S') {
+        m.motivation = Math.min(100, m.motivation + 18);
+        m.piTrust = Math.min(100, m.piTrust + 12);
+      } else if (g === 'A') {
+        m.motivation = Math.min(100, m.motivation + 8);
+        m.piTrust = Math.min(100, m.piTrust + 5);
+      } else if (g === 'B') {
+        m.motivation = Math.max(10, m.motivation - 2);
+      } else if (g === 'C') {
+        m.motivation = Math.max(5, m.motivation - 22);
+        m.piTrust = Math.max(0, m.piTrust - 15);
+      }
+
+      // 2. 評価FBの妥当性（正論 vs 外れ）と部下のゴネ・納得リアクション
+      let fbHit = 0; // +1=正論で納得/軽減, -1=的外れで逆ギレ, 0=普通
+      const totalOutputs = (ps.drCount || 0) + (ps.patents || 0) + (ps.papers || 0);
+      if (fb === 'fraud') {
+        fbHit = (ps.caughtCount || 0) > 0 ? 1 : -1;
+      } else if (fb === 'output') {
+        fbHit = (gap < 0 && totalOutputs <= 1) ? 1 : (totalOutputs >= 3 ? -1 : 0);
+      } else if (fb === 'roi') {
+        if (gap < 0) fbHit = ps.spend >= 120 ? 1 : (ps.spend < 60 ? -1 : 0);
+        else if (gap >= 0) fbHit = (ps.spend < 100 && totalOutputs >= 1) ? 1 : 0; // 低経費高成果のプラス評価
+      } else if (fb === 'rules') {
+        fbHit = (ps.ruleViolations || 0) > 0 ? 1 : -1;
+      } else if (fb === 'contrib') {
+        fbHit = ((ps.piCare || 0) > 0 || (ps.stoleCredit || 0) > 0 || ((ps.subContrib || 0) > 0 && (ps.drPassCount || 0) === 0)) ? 1 : -1;
+      } else if (fb === 'balance') {
+        fbHit = (gap < 0 && totalBalance <= 0) ? 1 : 0;
+      }
+
+      if (fbHit === 1) {
+        m.motivation = Math.min(100, m.motivation + 7);
+        m.piTrust = Math.min(100, m.piTrust + 6);
+      } else if (fbHit === -1) {
+        m.motivation = Math.max(5, m.motivation - 10);
+        m.piTrust = Math.max(0, m.piTrust - 10);
+      }
+
+      // 自己評価とのギャップ影響＆部下の面談リアクション（正論でもゴネるやつはゴネる！ただし研究不正未遂だけは反論権ゼロ）
+      if (gap >= 1) {
+        m.motivation = Math.min(100, m.motivation + 6);
+        m.piTrust = Math.min(100, m.piTrust + 6);
+        messages.push(`😊 ${m.name}（${g}評価）：「自己評価(${sg})以上の評価をありがとうございます！来期も頑張ります！」`);
+      } else if (gap < 0 || fb === 'fraud') {
+        if (gap <= -2 && fbHit !== 1) {
+          m.motivation = Math.max(5, m.motivation - 10);
+          m.piTrust = Math.max(0, m.piTrust - 8);
+        }
+        // リアクション台詞（性格×FB的中度・バリエーションあり）
+        const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+        let reply = '';
+        if (fb === 'fraud' && fbHit === 1) {
+          // 学者肌は絶対に反発せず完全沈黙。ただし社会人力極低＆見栄っ張り＆非学者だけは「前の部署では大丈夫だった」とヤバい言い訳をする
+          if (m.hidden.scholar < 50 && m.hidden.social < 38 && m.hidden.vanity >= 68) {
+            reply = '「え、前の部署ではこれくらい普通に大丈夫でしたよ！？前の室長は何も言いませんでしたけど！？」（それ前の部署がヤバいやつ）';
+          } else {
+            reply = '「……返す言葉もありません。二度とこのようなことはしません……」（反論権ゼロ・完全沈黙）';
+          }
+        } else if (fb === 'fraud' && fbHit === -1) {
+          reply = '「は！？私は不正なんて一切していません！冤罪で評価を下げられるなら人事部に訴えますよ！？」（冤罪FBで激怒）';
+        } else if (fbHit === -1) {
+          reply = `「は？事実と違くないですか！？ちゃんとエビデンス見て査定してください！」（的外れFBで激怒）`;
+        } else if (m.hidden.vanity >= 65 || m.hidden.social < 38) {
+          const whines = {
+            output:  [
+              '「でも私なりに毎日めちゃくちゃ頑張ったんですけど！数字だけで測らないでください！」',
+              '「研究はすぐ結果が出るものじゃないんです！プロセスをもっと見てくださいよ！」'
+            ],
+            roi:     [
+              '「いい研究には金がかかるのは当然じゃないですか！ケチな評価ですね！」',
+              '「予算をケチって世界と戦えると思ってるんですか！？」'
+            ],
+            rules:   [
+              '「研究の本質と事務手続きって関係あります？細かいことで減点しないでほしいです！」',
+              '「いちいち稟議を通していたらスピード感が落ちるんですよ！現場をわかってない！」'
+            ],
+            contrib: [
+              '「いや、原稿のコアアイデアは私ですよ！？室長が少し直しただけで横取り扱いですか！？」',
+              '「フォローしてもらったことは感謝してますけど、それを理由に評価を下げるのは酷いです！」'
+            ],
+            balance: [
+              '「なんで私が調整枠なんですか！それ会社の制度がおかしいですよね！？」',
+              '「相対評価って結局、声の大きい人が得するだけじゃないですか！」'
+            ],
+            standard:[
+              `「自己評価(${sg})なのに${g}とか納得いきません！来期どうモチベ保てばいいんですか！」`,
+              `「明確な理由もなく${g}評価にされるのは納得できません！」`
+            ]
+          };
+          reply = pick(whines[fb] || whines.standard) + (fbHit === 1 ? '（正論を突きつけたが結局ゴネた）' : '');
+        } else if (fbHit === 1) {
+          reply = `「……悔しいですが、ご指摘の通りですね。来期はその点を改善します。」（納得）`;
+        } else {
+          reply = `「そうですか……正直もう少し評価されると思っていました。」`;
+        }
+        messages.push(`💬 ${m.name}（自己${sg}→査定${g}）：${reply}`);
+      }
+
+      // 実力があるのにC評価されたら転職危機！（正論の相対バランスFB等でモチベが残っていれば踏みとどまる）
+      if (g === 'C' && m.hidden.skill >= 65 && m.motivation <= 35) {
+        m.resigned = true;
+        state.resignedCount += 1;
+        if (m.themeId) {
+          const t = window.LabState.getThemeById(state, m.themeId);
+          if (t) t.memberIds = t.memberIds.filter(id => id !== m.id);
+        }
+        messages.push(`⚠️ ${m.name}がC査定に絶望し、競合化学メーカーへ転職届を提出して退職した！`);
+        window.LabState.addAAR(
+          state,
+          `${m.name}が半期査定（C）後に一身上の都合で退職`,
+          `実際は地力${m.hidden.skill}の有力人材だったが、低評価に愛想を尽かしてライバル社へ移籍した`
+        );
+      }
+
+      if (unfairS && m.id !== sMember.id && m.hidden.deskBound < 45) {
+        m.motivation = Math.max(5, m.motivation - 10);
+      }
+
+      // 半期エビデンスを次期向けにリセット
+      m.periodStats = { spend: 0, papers: 0, conferences: 0, patents: 0, drCount: 0, drPassCount: 0, subContrib: 0, ruleViolations: 0, piCare: 0, caughtCount: 0 };
+    });
+
+    if (unfairS) {
+      messages.push(`💧 実験しない${sMember.name}へのS査定に、現場でフラスコを振る他メンバーから静かな不満が渦巻いた。`);
+      window.LabState.addAAR(
+        state,
+        `${sMember.name}が半期査定でS評価を獲得`,
+        `裏では実験嫌い${sMember.hidden.deskBound}の口だけマンだったため、実務派の士気が大きく低下した`
+      );
+    }
+
+    // 半期・年度予算の配賦（単年度会計：4月は前年度残高を回収リセット＋余らせすぎ減額査定）
+    const kpi = window.LAB_CONFIG.DEPT_KPI;
+    const kpiRatio = (
+      Math.min(1, (state.drCount || 0) / kpi.drCount) +
+      Math.min(1, (state.patents || 0) / kpi.patents) +
+      Math.min(1, (state.pubsCount || 0) / kpi.pubs)
+    ) / 3;
+    const kpiBonusMult = 0.90 + kpiRatio * 0.35; // KPI進捗次第で 0.90x 〜 1.25x
+    const calMonth = window.LabState.getCalendarMonth(state.turn);
+
+    const diffCfg = (window.LAB_CONFIG.DIFFICULTY && window.LAB_CONFIG.DIFFICULTY[state.difficulty || 'normal']) || { grantMult: 1.0 };
+    if (calMonth === 4) {
+      // 新年度（4月）：単年度会計により前年度残高は本社経理へ回収（赤字分は天引き）
+      const prevBudget = state.budget;
+      let surplusPenalty = 1.0;
+      let carryNote = '';
+      if (prevBudget >= 80) {
+        surplusPenalty = 0.85;
+        carryNote = `（前年度残高 ${prevBudget.toLocaleString()}万円は本社回収／余剰過多により経理査定 -15%）`;
+      } else if (prevBudget > 0) {
+        carryNote = `（前年度残高 ${prevBudget.toLocaleString()}万円は単年度会計により本社回収・適正消化◎）`;
+      } else if (prevBudget < 0) {
+        carryNote = `（前年度赤字 ${Math.abs(prevBudget).toLocaleString()}万円を新年度予算から天引き）`;
+      }
+      const newGrant = Math.round(window.LAB_CONFIG.SEMIANNUAL_GRANT * diffCfg.grantMult * (0.65 + state.trust / 120) * kpiBonusMult * surplusPenalty);
+      state.budget = (prevBudget < 0 ? prevBudget : 0) + newGrant;
+      messages.unshift(`💰 【新年度予算】${newGrant.toLocaleString()}万円が配賦されました（KPI倍率 ×${kpiBonusMult.toFixed(2)}）${carryNote}`);
+    } else {
+      // 同一年度の下期（10月）：上期残高を繰り越し＋下期追加配賦
+      const grant = Math.round(window.LAB_CONFIG.SEMIANNUAL_GRANT * 0.85 * diffCfg.grantMult * (0.65 + state.trust / 120) * kpiBonusMult);
+      state.budget += grant;
+      messages.unshift(`💰 【下期追加予算】${grant.toLocaleString()}万円が配賦されました（上期残高繰越・KPI倍率 ×${kpiBonusMult.toFixed(2)}）。`);
+    }
+    messages.forEach(msg => window.LabState.addLog(state, msg, msg.startsWith('⚠️') || msg.startsWith('🏛️') ? 'danger' : 'info'));
+    return messages;
+  },
+
+  // 総合スコア算出（歴代室長番付用）
+  computeScore(state) {
+    const k = window.LAB_CONFIG.DEPT_KPI;
+    const kpiDone = ((state.drCount || 0) >= k.drCount ? 1 : 0) + ((state.patents || 0) >= k.patents ? 1 : 0) + ((state.pubsCount || 0) >= k.pubs ? 1 : 0);
+    const diffCfg = (window.LAB_CONFIG.DIFFICULTY && window.LAB_CONFIG.DIFFICULTY[state.difficulty || 'normal']) || { scoreMult: 1.0 };
+    const raw = Math.round(
+      (state.profit || 0) * 140 +
+      kpiDone * 200 +
+      (state.trust || 0) * 4 +
+      (state.drCount || 0) * 60 +
+      (state.patents || 0) * 45 +
+      (state.pubsCount || 0) * 30 -
+      (state.resignedCount || 0) * 80
+    );
+    return Math.max(0, Math.round(raw * diffCfg.scoreMult));
+  },
+
+  // エンディング判定
+  resolveEnding(state) {
+    if (state.trust <= 0) {
+      return {
+        id: 'dissolved',
+        title: '中央研・探索グループ解散',
+        desc: '事業部からの信頼が完全に失われ、取締役会でグループ解散と全員の工場・営業への配置転換が決定した。'
+      };
+    }
+    const found = window.LAB_DATA.ENDINGS.find(e => e.cond(state));
+    return found || window.LAB_DATA.ENDINGS[window.LAB_DATA.ENDINGS.length - 1];
+  }
+};

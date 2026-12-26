@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="フラスコの中では99%成功した。……ただし、工場では爆発する。化学・素材メーカー中央研究所の室長（PI）運営シミュレーション。" />
+  <meta property="og:title" content="ラボ・スケール（LAB SCALE）— 化学R&D室長シミュレーション" />
+  <meta property="og:description" content="月報の嘘・出張逃げ・学歴と専門の摩擦・査読捏造・半期査定を捌き、3年間で工場量産に耐える事業化テーマを生み出せ。" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://mor826.github.io/lab-scale/" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f2537'/%3E%3Cpath d='M24 12h16v6l-3 3v10l13 20a4 4 0 01-3.4 6H17.4A4 4 0 0114 51l13-20V21l-3-3z' fill='%2338bdf8'/%3E%3Cpath d='M20 45h24l4 6H16z' fill='%23059669'/%3E%3C/svg%3E" />
+  <title>ラボ・スケール（LAB SCALE）— 化学R&D室長シミュレーション</title>
+  <link rel="stylesheet" href="style.css?v=20261227v2" />
+</head>
+<body>
+  <!-- 固定トップHUD（スマホ1行完結） -->
+  <header id="topHud" class="top-hud">
+    <div class="hud-brand">
+      <span class="hud-title">LAB SCALE</span>
+      <span id="hudDate" class="hud-date">1年4月</span>
+    </div>
+    <div class="hud-metrics">
+      <div class="metric" title="ラボ予算（万円）">
+        <span class="metric-label">予算</span>
+        <span id="hudBudget" class="metric-val">350万</span>
+      </div>
+      <div class="metric" title="事業部・役員からの信頼（0で解散）">
+        <span class="metric-label">信頼</span>
+        <span id="hudTrust" class="metric-val">65</span>
+      </div>
+      <div class="metric" title="事業化による累計見込み利益（億円）">
+        <span class="metric-label">利益</span>
+        <span id="hudProfit" class="metric-val">0.0億</span>
+      </div>
+    </div>
+    <div class="hud-actions">
+      <button id="btnManual" class="icon-btn" title="遊び方">？</button>
+      <button id="btnAudio" class="icon-btn" title="効果音 ON/OFF">🔊</button>
+      <button id="btnMenu" class="icon-btn" title="メニュー・セーブ">☰</button>
+    </div>
+  </header>
+
+  <!-- メインコンテナ（スマホは1カラム切替、PC幅900px以上は2カラム自動展開） -->
+  <main id="appMain" class="app-main">
+    <!-- 左カラム（PC時：スケジュール＆ログ / スマホ時：アクティブタブのみ表示） -->
+    <section id="tabSchedule" class="tab-panel active" data-tab="schedule">
+      <div class="panel-header">
+        <h2>📅 今月のPIスケジュール</h2>
+        <span id="scheduleSlotInfo" class="badge">残り 2 / 4 枠</span>
+      </div>
+      <div id="scheduleAlert" class="inline-alert hidden"></div>
+      <div id="approvalTray" class="approval-tray"></div>
+      <div id="scheduleSlots" class="slot-list"></div>
+      <div id="actionPalette" class="action-palette"></div>
+      <div class="turn-cta-wrap">
+        <button id="btnNextMonth" class="btn-primary btn-block">今月を実行する（次月へ進む）</button>
+      </div>
+    </section>
+
+    <section id="tabReports" class="tab-panel" data-tab="reports">
+      <div class="panel-header">
+        <h2>📋 月報・研究員一覧</h2>
+        <span id="memberCountBadge" class="badge">3名</span>
+      </div>
+      <p class="panel-hint">月報の違和感（進捗停滞・試薬費ゼロ・出張逃げ・怪文書）を見抜き、タップで付箋を貼れます。</p>
+      <div id="memberList" class="card-stack"></div>
+    </section>
+
+    <section id="tabThemes" class="tab-panel" data-tab="themes">
+      <div class="panel-header">
+        <h2>🧪 テーマ・予算・編成</h2>
+        <button id="btnNewTheme" class="btn-secondary btn-sm">＋ 新規テーマ策定</button>
+      </div>
+      <p class="panel-hint">事業部リクエストに沿ってテーマを策定し、予算配分とソロ／ペア編成を管理します。</p>
+      <div id="themeList" class="card-stack"></div>
+    </section>
+
+    <section id="tabLogs" class="tab-panel" data-tab="logs">
+      <div class="panel-header">
+        <h2>📊 ラボ記録・業績推移</h2>
+        <span id="factoryRelationBadge" class="badge">工場友好: 50</span>
+      </div>
+      <div class="chart-card">
+        <canvas id="trendCanvas" width="360" height="140"></canvas>
+      </div>
+      <div id="logList" class="log-list"></div>
+    </section>
+  </main>
+
+  <!-- スマホ用 固定ボトムナビゲーション（PCでは非表示） -->
+  <nav id="bottomNav" class="bottom-nav">
+    <button class="nav-btn active" data-tab="schedule">
+      <span class="nav-icon">📅</span>
+      <span class="nav-text">予定</span>
+      <span id="badgeSchedule" class="nav-dot hidden"></span>
+    </button>
+    <button class="nav-btn" data-tab="reports">
+      <span class="nav-icon">📋</span>
+      <span class="nav-text">月報</span>
+      <span id="badgeReports" class="nav-dot hidden"></span>
+    </button>
+    <button class="nav-btn" data-tab="themes">
+      <span class="nav-icon">🧪</span>
+      <span class="nav-text">テーマ</span>
+      <span id="badgeThemes" class="nav-dot hidden"></span>
+    </button>
+    <button class="nav-btn" data-tab="logs">
+      <span class="nav-icon">📊</span>
+      <span class="nav-text">ログ</span>
+    </button>
+  </nav>
+
+  <!-- タイトル／スタートオーバーレイ -->
+  <div id="startModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="startTitleHeading">
+    <div class="modal-card modal-start">
+      <div class="start-eyebrow">大栄化学工業株式会社 中央研究所（地方拠点）ポータル</div>
+      <h1 id="startTitleHeading" class="start-title">ラボ・スケール<span class="start-sub">LAB SCALE (Ver 1.0.0)</span></h1>
+      <p class="start-catch">
+        「フラスコの中では99%成功した。……ただし、工場では爆発する。」
+      </p>
+      <p class="start-desc">
+        東京連邦特別市に本社を置く化学・素材メーカーの地方中央研究所。その室長（PI）となり、クセの強い研究員たちの<strong>月報の嘘</strong>・<strong>出張逃げ</strong>・<strong>学歴と専門の摩擦</strong>・<strong>社会人力トラブル</strong>を捌きながら、3年間で会社に利益をもたらす事業化テーマを生み出せ。
+      </p>
+      <div class="budget-seg" style="margin-bottom:10px;width:100%;display:grid;grid-template-columns:1fr 1fr">
+        <button id="btnDiffNormal" class="seg-btn active" data-select-diff="normal" style="padding:7px">NORMAL（標準）</button>
+        <button id="btnDiffHard" class="seg-btn" data-select-diff="hard" style="padding:7px">HARD（緊縮・高難度）</button>
+      </div>
+      <div class="start-buttons">
+        <button id="btnStartNew" class="btn-primary btn-block">新しく着任する（1年4月〜）</button>
+        <button id="btnContinue" class="btn-secondary btn-block hidden">前回の続きから再開</button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+          <button id="btnOpenEncyclopedia" class="btn-secondary btn-sm">🏆 エンディング図鑑</button>
+          <button id="btnOpenRankingTitle" class="btn-secondary btn-sm">🏅 歴代室長番付</button>
+        </div>
+        <button id="btnOpenArchiveTitle" class="btn-secondary btn-block hidden">📘 産業R&D白書（クリア特典アーカイブ）</button>
+      </div>
+      <div class="start-meta">スマホ縦画面・PC両対応 / 1プレイ約15分 / 自動セーブ</div>
+    </div>
+  </div>
+
+  <!-- 3段伝言ゲーム：テーマ策定モーダル -->
+  <div id="themeDraftModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>📝 新規テーマ策定（3段伝言ゲーム）</h3>
+        <button class="btn-close" data-close="themeDraftModal">✕</button>
+      </div>
+      <div id="themeDraftBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 付箋（簡易閻魔帳）＆履歴書モーダル -->
+  <div id="memoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="memoTitle">研究員プロファイル ＆ 付箋</h3>
+        <button class="btn-close" data-close="memoModal">✕</button>
+      </div>
+      <div id="memoBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 汎用イベント・視察結果・査定・スケールアップ・AARモーダル -->
+  <div id="eventModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <h3 id="eventTitle">通知</h3>
+        <button id="btnCloseEvent" class="btn-close hidden" data-close="eventModal">✕</button>
+      </div>
+      <div id="eventBody" class="modal-body"></div>
+      <div id="eventActions" class="modal-actions"></div>
+    </div>
+  </div>
+
+  <!-- 遊び方モーダル -->
+  <div id="manualModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>📖 室長（PI）着任マニュアル</h3>
+        <button class="btn-close" data-close="manualModal">✕</button>
+      </div>
+      <div class="modal-body manual-content">
+        <h4>1. 目標</h4>
+        <p><strong>3年間（36ヶ月）</strong>で、事業部信頼と予算を維持しつつ、工場量産に耐える<strong>事業化テーマ</strong>を生み出し累計利益と部署KPIを伸ばすことが目的です。信頼が0になるとラボ解散となります。</p>
+        <h4>2. 毎月の流れ</h4>
+        <ul>
+          <li><strong>📅 予定</strong>：月4枠のうち1〜2枠は会議等で拘束されます。残りの枠で「抜き打ち視察」「1on1」「資料添削」「工場立ち上げ支援」「追加予算稟議」を行います。</li>
+          <li><strong>📋 月報</strong>：自己申告の進捗や経費内訳、月報会・給湯室の掛け合いから違和感を見抜き、付箋タグで記録しましょう。</li>
+          <li><strong>🧪 テーマ</strong>：事業部の大枠リクエストに沿ってテーマを策定します。クセの強い部下は方針を勝手に曲解してきます。</li>
+        </ul>
+        <h4>3. 表の属性と裏の隠し性格</h4>
+        <p><strong>表の属性</strong>（国立/私立・修士/課程博士/社会人博士・理/工・合成/分析・有機/無機）はペア相性や特許・量産性に影響します。<br/>
+        <strong>裏の隠し性格</strong>（地力・学者気質・実験嫌い・浪費癖・見栄・社会人力）はプレイ中非公開。3年後の「裏の実験ノート（AAR）」で答え合わせできます。</p>
+        <h4>4. 超ざっくり用語ミニ辞典</h4>
+        <ul>
+          <li><strong>PI</strong>：研究責任者（室長）。予算・人員・安全・事業部折衝のすべてを背負う中間管理職。</li>
+          <li><strong>DR（製品化会議）</strong>：フラスコ成果を工場量産へ移すための関門（ステージゲート審査）。</li>
+          <li><strong>KY・5S・SDS</strong>：労災防止のための危険予知活動・職場整理整頓・化学物質の安全データシート。</li>
+          <li><strong>NMR / SEM</strong>：分子構造や表面微細構造を調べる高価な化学分析装置。</li>
+          <li><strong>PFAS / EUV</strong>：欧州で規制強化中のフッ素化合物 / 最先端半導体の極端紫外線露光技術。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- メニュー（音声設定・セーブ管理・リセット）モーダル -->
+  <div id="menuModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>☰ システムメニュー</h3>
+        <button class="btn-close" data-close="menuModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="card" style="margin-bottom:10px;background:#f8fafc">
+          <div class="palette-title">🔊 オーディオ設定（自動保存）</div>
+          <div style="display:flex;gap:8px;margin-bottom:8px">
+            <label style="font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer">
+              <input id="chkBgm" type="checkbox" checked /> 🎵 BGM
+            </label>
+            <label style="font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer">
+              <input id="chkSe" type="checkbox" checked /> 🔔 効果音(SE)
+            </label>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;font-size:12px">
+            <span>音量</span>
+            <input id="rngVolume" type="range" min="0" max="100" value="85" style="flex:1" />
+            <span id="lblVolume" style="min-width:34px;text-align:right">85%</span>
+          </div>
+        </div>
+        <div class="menu-stack">
+          <button id="btnOpenRankingMenu" class="btn-secondary btn-block">🏅 歴代室長番付を見る</button>
+          <button id="btnExportSave" class="btn-secondary btn-block">セーブデータをJSON書き出し</button>
+          <label class="btn-secondary btn-block file-label">
+            JSONから復元
+            <input id="inputImportSave" type="file" accept="application/json" hidden />
+          </label>
+          <button id="btnRestartGame" class="btn-danger btn-block">最初からやり直す</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- スクリプト群（G2共通基盤＋責務分離構成・キャッシュバスター統一） -->
+  <script src="js/utils.js?v=20261227v2"></script>
+  <script src="js/config.js?v=20261227v2"></script>
+  <script src="js/data.js?v=20261227v2"></script>
+  <script src="js/portraits.js?v=20261227v2"></script>
+  <script src="js/personnel.js?v=20261227v2"></script>
+  <script src="js/state.js?v=20261227v2"></script>
+  <script src="js/audio.js?v=20261227v2"></script>
+  <script src="js/storage.js?v=20261227v2"></script>
+  <script src="js/online.js?v=20261227v2"></script>
+  <script src="js/events.js?v=20261227v2"></script>
+  <script src="js/sim.js?v=20261227v2"></script>
+  <script src="js/render.js?v=20261227v2"></script>
+  <script src="js/ui.js?v=20261227v2"></script>
+  <script src="js/main.js?v=20261227v2"></script>
+</body>
+</html>

@@ -1,0 +1,1004 @@
+// 月次シミュレーション本体（決裁申請生成・PIアクション・出張逃げ・自律行動・月報生成・社会人力トラブル）
+window.LabSim = {
+  // 毎月の始めに研究員から届く「購買申請・外注申請・出張申請」を生成（PI承認→経理再鑑）
+  generateApprovalRequests(state) {
+    const active = window.LabState.getActiveMembers(state).filter(m => m.themeId);
+    const reqs = [];
+
+    active.forEach(m => {
+      const h = m.hidden;
+      // 社会人力極低の人はそもそも申請を出さない（後で無断発注・事後請求で爆発する）
+      if (h.social < 34 && Math.random() < 0.65) return;
+
+      // 0. 発表・投稿の予稿承認申請（社内報告 / 国内学会 / 国際会議[査読あり] / 論文投稿[査読あり]）
+      const th = m.themeId ? window.LabState.getThemeById(state, m.themeId) : null;
+      if (th && th.claimedProgress >= 30 && Math.random() < 0.36) {
+        // 発表ランク決定（学者気質・進捗が高いほど査読ありの国際会議・論文を狙う）
+        let pubTier = 'internal';
+        const r = Math.random() + (h.scholar / 180) + (th.claimedProgress >= 65 ? 0.2 : 0);
+        if (r > 1.25) pubTier = 'paper';
+        else if (r > 0.95) pubTier = 'international';
+        else if (r > 0.62) pubTier = 'domestic';
+
+        const tierMap = {
+          internal:      { label: '社内報告書(上司確認)', cost: 0,  risk: 1 },
+          domestic:      { label: '国内学会(査読なし)',   cost: 5,  risk: 2 },
+          international: { label: '国際会議(査読あり)',   cost: 18, risk: 3 },
+          paper:         { label: '論文投稿(査読あり)',   cost: 12, risk: 4 }
+        };
+        const tInfo = tierMap[pubTier];
+
+        // 捏造・再現性不足・特許未出願漏洩リスク判定
+        const gap = th.claimedProgress - th.trueProgress;
+        const fraudProb = (h.vanity >= 65 ? 0.38 : 0.05) + (h.deskBound >= 65 ? 0.32 : 0) + (gap >= 15 ? 0.25 : 0) + (h.social < 35 ? 0.18 : 0);
+        const hasFraud = Math.random() < Math.min(0.85, fraudProb);
+
+        let draftSnippet = '実験条件・再現性（n=3）・誤差範囲・特許出願状況とも整然と記載されている。';
+        let fraudReason = '';
+        let isHardFraud = false; // true=ガチ捏造（徹夜改稿不可）/ false=知財ミス・論理飛躍（徹夜改稿可）
+        if (hasFraud) {
+          const allPatterns = [
+            {
+              snip: '「極めて良好な直線性（R²=0.999）を確認」（※グラフから誤差棒と外れ値が不自然に消えている…）',
+              reason: '都合の悪い測定点を勝手に除外し、n=1のデータを複数回測定したように捏造していた',
+              hard: true
+            },
+            {
+              snip: '「圧倒的な優位性を実証！」（※添付のSEM画像が先月の別サンプルと酷似している…）',
+              reason: '実験をしておらず、過去テーマの顕微鏡画像をトリミングして使い回していた（画像流用）',
+              hard: true
+            },
+            {
+              snip: '「独自配合（成分A:42.5%, 触媒B:1.2%）により達成」（※特許出願前の核心レシピが丸見え…）',
+              reason: '社会人力不足により、特許未出願のコア配合比をそのまま社外発表原稿に書いていた',
+              hard: false
+            },
+            {
+              snip: '「画期的な新原理を実証！」（※結論が飛躍しており、実験データの解釈が過剰に盛られている…）',
+              reason: '見栄を張って考察を過剰に盛り、査読に耐えない論理飛躍の原稿を書いていた',
+              hard: false
+            }
+          ];
+          // 学者気質が高い研究員は経費規定にはルーズでも、ガチの研究不正（捏造・画像流用）だけは絶対にしない
+          const patterns = h.scholar >= 68 ? allPatterns.filter(p => !p.hard) : allPatterns;
+          const picked = patterns[Math.floor(Math.random() * patterns.length)];
+          draftSnippet = picked.snip;
+          fraudReason = picked.reason;
+          isHardFraud = picked.hard;
+        }
+
+        // ガチ捏造の予稿が出たとき、ラボ内に「研究不正だけは絶対に許さない学者肌」がいれば内部タレコミが発生！
+        let whistleNote = '';
+        if (isHardFraud) {
+          const scholarPeers = active.filter(p => p.id !== m.id && p.hidden.scholar >= 65);
+          if (scholarPeers.length > 0 && Math.random() < 0.58) {
+            const peer = scholarPeers[Math.floor(Math.random() * scholarPeers.length)];
+            whistleNote = `👁️ ${peer.name}からの極秘タレコミ：「室長、${m.name}さんの予稿データ、生データと矛盾していませんか？経費のことは知りませんが、研究不正だけは科学者として看過できません」`;
+            window.LabState.addLog(state, whistleNote, 'warn');
+          }
+        }
+
+        reqs.push({
+          id: `ap_${state.nextApprovalSeq++}`,
+          memberId: m.id,
+          memberName: m.name,
+          kind: 'publication',
+          kindLabel: tInfo.label,
+          pubTier,
+          riskLevel: tInfo.risk,
+          title: `『${th.title.slice(0, 14)}…』予稿・投稿申請`,
+          amount: tInfo.cost,
+          reason: draftSnippet,
+          whistleNote,
+          hasFraud,
+          isHardFraud,
+          fraudReason,
+          verified: false,
+          status: 'pending',
+          isEscapeTrip: false,
+          isWasteful: false,
+          progressBonus: 0
+        });
+        return;
+      }
+
+      // 1. 実験嫌い：PI在室週を狙った出張申請（ただし毎朝ノート監視中は出張逃げ申請できない）
+      if (h.deskBound >= 62 && !(m.watchMonths > 0) && Math.random() < 0.6) {
+        const amt = 3 + Math.floor(Math.random() * 5); // 3〜7万円
+        const dest = ['大阪・先端素材展（1泊2日）', '名古屋・技術交流会（日帰り）', '福岡・関連学会聴講（1泊2日）', '東京ビッグサイト展示会視察'][Math.floor(Math.random() * 4)];
+        reqs.push({
+          id: `ap_${state.nextApprovalSeq++}`,
+          memberId: m.id,
+          memberName: m.name,
+          kind: 'trip',
+          kindLabel: '出張申請',
+          title: dest,
+          amount: amt,
+          reason: '最新トレンド把握と競合ベンチマークのため（PI在室予定週に該当）',
+          status: 'pending',
+          isEscapeTrip: true,
+          isWasteful: true,
+          progressBonus: 0
+        });
+        return;
+      }
+
+      // 2. 浪費癖：高額な分析外注・特注試薬の購買申請（半期300万規模のラボで1人が20〜45万を要求）
+      if (h.spender >= 62 && Math.random() < 0.55) {
+        const amt = 20 + Math.floor(Math.random() * 26); // 20〜45万円
+        const item = ['外部TEM/XPS詳細解析パック', '特注高純度モノマー 100g', '海外ベンチャー製レア触媒試薬', '放射光施設ビームタイム利用費'][Math.floor(Math.random() * 4)];
+        reqs.push({
+          id: `ap_${state.nextApprovalSeq++}`,
+          memberId: m.id,
+          memberName: m.name,
+          kind: 'outsource',
+          kindLabel: '購買・外注申請',
+          title: item,
+          amount: amt,
+          reason: 'これがあれば一発でデータが綺麗に出ます！（※グループの残予算は未確認）',
+          status: 'pending',
+          isEscapeTrip: false,
+          isWasteful: true,
+          progressBonus: 5
+        });
+        return;
+      }
+
+      // 3. まともな購買・分析申請（堅実な進捗ブースト）
+      if (Math.random() < 0.48) {
+        const amt = 3 + Math.floor(Math.random() * 8); // 3〜10万円
+        const item = ['汎用モノマー・溶媒まとめ購入', '社内分析センターNMR/SEM優先枠', '試作評価用ロール基材・治具購入', '耐候性試験の外部委託（標準プラン）'][Math.floor(Math.random() * 4)];
+        reqs.push({
+          id: `ap_${state.nextApprovalSeq++}`,
+          memberId: m.id,
+          memberName: m.name,
+          kind: 'purchase',
+          kindLabel: '購買申請',
+          title: item,
+          amount: amt,
+          reason: '今月の処方スクリーニングと再現性確認に必要（相見積もり取得済）',
+          status: 'pending',
+          isEscapeTrip: false,
+          isWasteful: false,
+          progressBonus: 6
+        });
+      }
+    });
+
+    // スマホで見やすいよう月最大3件まで
+    state.pendingRequests = reqs.slice(0, 3);
+  },
+
+  // PIのスケジュールを実行し、結果レポートと現行犯摘発案件を返す
+  executePIActions(state) {
+    const results = [];
+    const caughtIncidents = [];
+    let skippedMeeting = false;
+
+    // 決裁トレイの処理（未処理は自動保留＝却下扱い）
+    const approvedEscapeMemberIds = new Set();
+    const blockedEscapeMemberIds = new Set();
+    (state.pendingRequests || []).forEach(req => {
+      const m = window.LabState.getMemberById(state, req.memberId);
+      if (!m || m.resigned) return;
+      if (req.status === 'approved') {
+        state.budget -= req.amount;
+        m.stats.totalSpend += req.amount;
+        if (m.periodStats) m.periodStats.spend += req.amount;
+        m.motivation = Math.min(100, m.motivation + 5);
+
+        if (req.kind === 'publication') {
+          // 発表・投稿申請の処理（4段階の目の厳しさ＆捏造炎上リスク）
+          if (!req.hasFraud) {
+            const rewriteNote = req.piRewritten ? '（PI徹夜改稿の賜物だが本人は自分の手柄だと思っている）' : '';
+            if (req.pubTier === 'paper') {
+              state.papers += 1;
+              state.pubsCount = (state.pubsCount || 0) + 1;
+              if (m.periodStats) m.periodStats.papers += 1;
+              m.stats.totalPapers = (m.stats.totalPapers || 0) + 1;
+              state.trust = Math.min(100, state.trust + 6);
+              results.push(`📄 【論文採択】${m.name}の査読付き論文が正式アクセプト！（事業部信頼 +6）${rewriteNote}`);
+            } else if (req.pubTier === 'international') {
+              state.pubsCount = (state.pubsCount || 0) + 1;
+              if (m.periodStats) m.periodStats.conferences += 1;
+              m.stats.totalConferences = (m.stats.totalConferences || 0) + 1;
+              state.trust = Math.min(100, state.trust + 4);
+              results.push(`🌐 【国際会議採択】${m.name}の査読付き国際会議発表が好評を博した！（信頼 +4）${rewriteNote}`);
+            } else if (req.pubTier === 'domestic') {
+              state.pubsCount = (state.pubsCount || 0) + 1;
+              if (m.periodStats) m.periodStats.conferences += 1;
+              m.stats.totalConferences = (m.stats.totalConferences || 0) + 1;
+              state.trust = Math.min(100, state.trust + 2);
+              results.push(`🎤 【国内学会発表】${m.name}が国内学会で無難に発表を完遂した。${rewriteNote}`);
+            } else {
+              state.trust = Math.min(100, state.trust + 1);
+              results.push(`📝 【社内報告書】${m.name}の社内技術報告が受理された。${rewriteNote}`);
+            }
+          } else {
+            // 捏造・データ不備・知財漏洩のまま通してしまった！
+            if (req.pubTier === 'paper' && req.isHardFraud) {
+              // 査読誌へのガチ捏造発覚：論文撤回・懲戒解雇・学位取消調査・出身大学採用ルート凍結！
+              state.trust = Math.max(0, state.trust - 40);
+              state.budget -= 100;
+              state.recruitFrozen = true;
+              m.resigned = true;
+              m.dismissed = true;
+              if (m.themeId) {
+                const th = window.LabState.getThemeById(state, m.themeId);
+                if (th) th.memberIds = th.memberIds.filter(id => id !== m.id);
+                m.themeId = null;
+              }
+              state.pendingTroubleLocks.push({
+                title: '⚖️ 研究倫理委員会・連名責任聴取',
+                sub: `${m.name}の査読誌捏造スキャンダル事後対応`,
+                memberId: m.id
+              });
+              const degNote = m.attrs.degree !== '修士' ? `（出身大学は${m.attrs.degree}の学位取消調査へ）` : '';
+              // 学者肌の同僚は「科学を冒涜したラボ」に絶望してモチベ・信頼が暴落！
+              window.LabState.getActiveMembers(state).forEach(other => {
+                if (other.hidden.scholar >= 62) {
+                  other.motivation = Math.max(5, other.motivation - 25);
+                  other.piTrust = Math.max(0, other.piTrust - 25);
+                }
+              });
+              results.push(`🔥 【査読誌・研究不正大炎上!!】${m.name}の論文で「${req.fraudReason}」が発覚！論文撤回＆報道沙汰となり当人は懲戒解雇${degNote}、出身大学からの推薦採用ルートも凍結された（信頼-40 / 対応費-100万 / 学者派が激怒・絶望）！`);
+              window.LabState.addAAR(
+                state,
+                `${m.name}の査読付き論文がデータ捏造で撤回・報道沙汰に`,
+                `生データ精査を省いた結果「${req.fraudReason}」が社外へ流出。当人は懲戒解雇${degNote}、ラボの採用ルートも凍結された`
+              );
+            } else if (req.pubTier === 'paper') {
+              state.trust = Math.max(0, state.trust - 22);
+              state.budget -= 40;
+              results.push(`🚨 【論文リジェクト＆知財問題】${m.name}の査読論文で「${req.fraudReason}」が発覚し重大な指導を受けた（信頼 -22 / 対応費 -40万）。`);
+            } else if (req.pubTier === 'international') {
+              state.trust = Math.max(0, state.trust - (req.isHardFraud ? 28 : 16));
+              if (req.isHardFraud) state.budget -= 40;
+              results.push(`🚨 【国際会議リジェクト＆不正疑惑】${m.name}の原稿で「${req.fraudReason}」を査読者に見抜かれ本社から事情聴取！（信頼 -${req.isHardFraud ? 28 : 16}）`);
+              window.LabState.addAAR(
+                state,
+                `${m.name}の国際会議原稿が不自然データでリジェクト`,
+                `裏では「${req.fraudReason}」という重大な不備があったが事前精査をすり抜けていた`
+              );
+            } else if (req.pubTier === 'domestic') {
+              state.trust = Math.max(0, state.trust - 8);
+              results.push(`💦 【国内学会で炎上】${m.name}の発表で競合から鋭い質問が飛び、再現性不足が露呈（信頼 -8）。`);
+            } else {
+              state.trust = Math.max(0, state.trust - 4);
+              results.push(`⚠️ 【社内報告差し戻し】${m.name}の社内報告書にデータ不備が見つかり事業部から苦言（信頼 -4）。`);
+            }
+          }
+        } else if (req.isEscapeTrip) {
+          approvedEscapeMemberIds.add(m.id);
+          results.push(`✈️ 【出張承認】${m.name}の「${req.title}（${req.amount}万）」を承認（経理再鑑済）。`);
+        } else {
+          const th = m.themeId ? window.LabState.getThemeById(state, m.themeId) : null;
+          if (th && req.progressBonus > 0) th.trueProgress = Math.min(100, th.trueProgress + req.progressBonus);
+          results.push(`✅ 【購買承認】${m.name}の「${req.title}（${req.amount}万）」を承認（経理再鑑済）。`);
+        }
+      } else {
+        if (req.kind === 'publication' && req.verified && req.hasFraud) {
+          // 水際で不正・不備を止めた！
+          m.motivation = Math.max(5, m.motivation - 6);
+          results.push(`🛡️ 【不正を水際阻止】生データ精査により${m.name}の「${req.kindLabel}」を取り下げさせ、大炎上を未然に防いだ！`);
+        } else {
+          m.motivation = Math.max(5, m.motivation - (req.isWasteful ? 4 : 9));
+          if (req.isEscapeTrip) {
+            blockedEscapeMemberIds.add(m.id);
+            results.push(`🛑 【出張却下】${m.name}の「${req.title}」を却下し、ラボでの実験を命じた。`);
+          } else if (req.kind === 'publication') {
+            results.push(`❌ 【発表見送り】${m.name}の「${req.kindLabel}」を却下した（本人は不満げ）。`);
+          } else {
+            results.push(`❌ 【申請却下】${m.name}の「${req.title}（${req.amount}万）」を予算抑制のため却下した。`);
+          }
+        }
+      }
+    });
+
+    state.schedule.forEach(slot => {
+      if (slot.skipped) {
+        skippedMeeting = true;
+        state.trust = Math.max(0, state.trust - 7);
+        results.push(`⚡ 第${slot.week}週の「${slot.title}」を欠席してラボ張り付きを強行（事業部信頼 -7）。`);
+      }
+
+      if (slot.kind === 'inspect' && slot.targetId) {
+        const m = window.LabState.getMemberById(state, slot.targetId);
+        if (!m || m.resigned) return;
+
+        // 実験嫌いが高いとPIのラボ在室週にピンポイントで出張逃げ！
+        // （出張申請を承認した場合は確実に逃亡、却下または厳重監視中は逃亡阻止！）
+        let escapeProb = (skippedMeeting || (m.watchMonths > 0)) ? 0 : Math.max(0, (m.hidden.deskBound - 48) / 90);
+        if (approvedEscapeMemberIds.has(m.id)) escapeProb = 1.0;
+        else if (blockedEscapeMemberIds.has(m.id)) escapeProb = 0;
+        if (Math.random() < escapeProb) {
+          m.stats.totalTripEscapes += 1;
+          m.lastReport.tripEscapes = (m.lastReport.tripEscapes || 0) + 1;
+          const reason = ['大阪の展示会視察', '地方顧客への同行訪問', '学会の事前打ち合わせ', '他拠点の装置見学'][Math.floor(Math.random() * 4)];
+          m.lastInspection = {
+            month: state.turn,
+            escaped: true,
+            summary: `不在（${reason}へ出張逃げ）。実験台とドラフトが新品同様にピカピカだった…`
+          };
+          results.push(`🏃 【抜き打ち視察】${m.name}はPI在室週を狙って「${reason}」へ出張逃げ！実験台が異様に綺麗だった。`);
+          window.LabState.addAAR(
+            state,
+            `${m.name}は第${slot.week}週に${reason}へ出張`,
+            `PIの抜き打ち視察を察知して逃亡。実際にはドラフトを1ヶ月開けていなかった`
+          );
+        } else {
+          const theme = m.themeId ? window.LabState.getThemeById(state, m.themeId) : null;
+          const trueP = theme ? Math.round(theme.trueProgress) : 0;
+          const claimP = theme ? Math.round(theme.claimedProgress) : 0;
+          const gap = claimP - trueP;
+          let detail = theme
+            ? `真の進捗 ${trueP}%（申告 ${claimP}%）／量産適性 ${Math.round(theme.scaleScore)}／事業適合 ${Math.round(theme.mustFit)}`
+            : '担当テーマなし（文献整理中）';
+          const isOverclaim = Boolean(theme && gap >= 15);
+          const isBlankNote = Boolean(theme && m.hidden.deskBound >= 68 && m.stats.totalMonthsNoBench > 0 && !(m.watchMonths > 0));
+          if (isOverclaim) detail += ' ⚠️深刻な過大申告を検出！';
+          else if (isBlankNote) detail += ' ⚠️実験ノートが白紙に近い…';
+
+          m.lastInspection = { month: state.turn, escaped: false, trueProgress: trueP, summary: detail };
+          if (isOverclaim || isBlankNote) {
+            caughtIncidents.push({
+              memberId: m.id,
+              themeId: theme.id,
+              trueProgress: trueP,
+              claimedProgress: claimP,
+              isOverclaim,
+              isBlankNote,
+              priorCount: m.stats.totalCaughtCount || 0
+            });
+          }
+          results.push(`🔍 【抜き打ち視察】${m.name}の実験ノートを確認：${detail}`);
+        }
+      } else if (slot.kind === 'one_on_one' && slot.targetId) {
+        const m = window.LabState.getMemberById(state, slot.targetId);
+        if (!m || m.resigned) return;
+        m.motivation = Math.min(100, m.motivation + 14);
+        m.piTrust = Math.min(100, m.piTrust + 8);
+        const theme = m.themeId ? window.LabState.getThemeById(state, m.themeId) : null;
+        if (theme) {
+          theme.mustFit = Math.min(100, theme.mustFit + 8);
+          theme.scaleScore = Math.min(100, theme.scaleScore + 6);
+        }
+        results.push(`💬 【1on1面談】${m.name}と対話。モチベ回復＆テーマ方針を事業ニーズ側へ微修正した。`);
+      } else if (slot.kind === 'translate' && slot.targetId) {
+        const m = window.LabState.getMemberById(state, slot.targetId);
+        if (!m || m.resigned) return;
+        if (m.periodStats) m.periodStats.piCare = (m.periodStats.piCare || 0) + 1;
+        const theme = m.themeId ? window.LabState.getThemeById(state, m.themeId) : null;
+        if (theme) {
+          theme.piTranslated = true;
+          results.push(`📑 【資料添削・通訳】${m.name}の『${theme.title}』報告資料を役員向けにわかりやすく翻訳完了！`);
+        } else {
+          results.push(`📑 【資料添削】${m.name}に担当テーマがないため一般的な報告書の書き方を指導した。`);
+        }
+      } else if (slot.kind === 'factory') {
+        state.factoryRel = Math.min(100, state.factoryRel + 12);
+        state.trust = Math.min(100, state.trust + 4);
+        state.themes.filter(t => t.status === 'active').forEach(t => {
+          t.scaleScore = Math.min(100, t.scaleScore + 6);
+        });
+        results.push(`🏭 【工場立ち上げ支援・根回し】製造現場へ出張し試作立ち上げを支援！工場友好+12・信頼+4・全テーマ量産適性+6。`);
+      } else if (slot.kind === 'extra_budget') {
+        const reason = slot.targetId || 'dr';
+        if (!state.budgetPromises) state.budgetPromises = [];
+        if (reason === 'conf') {
+          state.trust = Math.max(0, state.trust - 5);
+          results.push(`❌ 【追加予算稟議・即却下】「うちは大学じゃないんだぞ！学会聴講で特別予算が出るわけないだろ！」と東京本社役員に一蹴された（0円 / 信頼 -5）。`);
+        } else if (reason === 'dr') {
+          if (state.trust >= 40) {
+            const gain = 80 + Math.floor(Math.random() * 21); // 80〜100万円
+            state.budget += gain;
+            state.budgetPromises.push({
+              kind: 'dr',
+              baseVal: state.drCount || 0,
+              dueTurn: state.turn + 3,
+              desc: 'DR開催'
+            });
+            results.push(`💰 【追加予算稟議・承認】「3ヶ月以内の製品化会議(DR)開催」を公約し、東京本社から特別予算 +${gain}万円 を獲得！`);
+          } else {
+            state.trust = Math.max(0, state.trust - 5);
+            results.push(`❌ 【追加予算稟議・却下】事業部信頼が低すぎるため、DR公約を信じてもらえなかった（0円 / 信頼 -5）。`);
+          }
+        } else if (reason === 'patent') {
+          if (state.trust >= 35) {
+            const gain = 50 + Math.floor(Math.random() * 21); // 50〜70万円
+            state.budget += gain;
+            state.budgetPromises.push({
+              kind: 'patent',
+              baseVal: state.patents || 0,
+              dueTurn: state.turn + 3,
+              desc: '特許出願'
+            });
+            results.push(`💰 【追加予算稟議・承認】「3ヶ月以内の基本特許出願」を公約し、東京本社から特別予算 +${gain}万円 を獲得！`);
+          } else {
+            state.trust = Math.max(0, state.trust - 5);
+            results.push(`❌ 【追加予算稟議・却下】事業部信頼不足により特許追加予算が通らなかった（0円 / 信頼 -5）。`);
+          }
+        }
+      }
+    });
+
+    return { results, caughtIncidents };
+  },
+
+  // 1ヶ月分のシミュレーションを実行
+  advanceMonth(state) {
+    const C = window.LAB_CONFIG;
+    const piRes = this.executePIActions(state);
+    const actionResults = piRes.results;
+    const caughtIncidents = piRes.caughtIncidents;
+    actionResults.forEach(r => window.LabState.addLog(state, r, r.includes('🏃') || r.includes('⚠️') ? 'warn' : 'info'));
+
+    const activeMembers = window.LabState.getActiveMembers(state);
+    const activeThemes = state.themes.filter(t => t.status === 'active');
+    const isStanddown = Boolean(state.safetyStanddown);
+    let accidentEvent = null;
+
+    if (isStanddown) {
+      // 労災に伴う安全活動月間：全研究員の実験が完全停止（進捗0%・全員KY/5S活動）
+      activeMembers.forEach(m => {
+        m.lastReport = {
+          month: state.turn,
+          claimedProgress: m.themeId ? Math.round((window.LabState.getThemeById(state, m.themeId) || {}).claimedProgress || 0) : 0,
+          text: '今月は労災に伴う実験全面停止のため、ドラフト清掃・SDS総点検・KY（危険予知）活動のみ実施しました。研究進捗ゼロです…',
+          reagentCost: 0,
+          outsourceCost: 0,
+          travelCost: 0,
+          tripEscapes: 0,
+          suspiciousFlags: []
+        };
+      });
+      state.budget -= activeMembers.length * 4;
+      window.LabState.addLog(state, '🦺 【安全活動月間終了】1ヶ月間の全実験停止・安全総点検を完了し、来月から実験再開の許可が降りた。', 'warn');
+      state.safetyStanddown = false;
+    }
+
+    // 各アクティブテーマの月次進捗と経費計算（安全活動月間中はスキップ！）
+    if (!isStanddown) activeThemes.forEach(theme => {
+      const members = theme.memberIds.map(id => window.LabState.getMemberById(state, id)).filter(m => m && !m.resigned);
+      if (members.length === 0) return;
+
+      const bCfg = C.BUDGET_LEVELS[theme.budgetLevel] || C.BUDGET_LEVELS.normal;
+      let pairCompat = { score: 0, notes: [] };
+      if (members.length >= 2) {
+        pairCompat = window.LabPersonnel.calcPairCompatibility(members[0], members[1]);
+      }
+
+      let monthProgressGain = 0;
+
+      members.forEach(m => {
+        const h = m.hidden;
+        const underWatch = (m.watchMonths || 0) > 0;
+        // 実際に実験台に立ったか？（毎朝ノート監視中は強制的に実験台に立つ）
+        const effDesk = underWatch ? Math.min(18, h.deskBound * 0.25) : h.deskBound;
+        const didBenchWork = Math.random() * 100 > (effDesk * 0.85 - (m.motivation > 75 ? 10 : 0));
+        if (!didBenchWork) m.stats.totalMonthsNoBench += 1;
+
+        // 経費内訳（月額基本消耗品：試薬・分析・旅費 ※工学部の絨毯爆撃は試薬消費が重い／戦時中は輸入試薬高騰）
+        const warCostMult = (state.warPhase === 1 || state.warPhase === 2) ? 1.15 : 1.0;
+        let reagentCost = didBenchWork ? Math.round(bCfg.cost * (0.45 + (m.attrs.faculty === '工学部' ? 0.35 : 0)) * warCostMult) : Math.round(Math.random() * 2);
+        let outsourceCost = Math.round(bCfg.cost * (0.15 + (h.spender / 220)));
+        let travelCost = Math.round((h.deskBound / 25) + (h.scholar / 35));
+        const totalCost = reagentCost + outsourceCost + travelCost;
+        state.budget -= totalCost;
+        m.stats.totalSpend += totalCost;
+        if (!m.periodStats) m.periodStats = { spend: 0, papers: 0, conferences: 0, drCount: 0, drPassCount: 0, ruleViolations: 0 };
+        m.periodStats.spend += totalCost;
+
+        // 真の進捗寄与
+        const fieldBonus = m.attrs.field === theme.reqField ? 1.15 : 0.92;
+        const motivFactor = 0.55 + (m.motivation / 160);
+        const rawGain = didBenchWork
+          ? (4.5 + h.skill * 0.14) * bCfg.mult * fieldBonus * motivFactor
+          : (0.8 + h.skill * 0.02);
+        monthProgressGain += rawGain;
+
+        // 学者気質が高いと量産適性がじわじわ下がる（高価なレア試薬や特殊条件に走る）
+        if (h.scholar >= 68 && didBenchWork) {
+          theme.scaleScore = Math.max(15, theme.scaleScore - 3);
+        }
+
+        // 労災（実験室事故）判定：社会人力極低 または 重点予算×低モチベで実験台に立った際に発生リスク
+        if (!accidentEvent && didBenchWork && state.turn >= 5 && (state.turn - (state.lastAccidentTurn || -10)) >= 8) {
+          const accProb = (h.social < 38 ? 0.065 : 0) + (theme.budgetLevel === 'high' && m.motivation < 45 ? 0.055 : 0);
+          if (accProb > 0 && Math.random() < accProb) {
+            const accCases = [
+              '保護メガネを着用せず強酸を移し替え、飛沫が目に入り救急搬送（休業労災）',
+              'ドラフト外で揮発性有機溶媒を加熱しボヤ発生・スプリンクラー作動で実験室水浸し',
+              '廃液ポリタンクの分別を怠り混合発熱・破裂（軽傷および第2実験室一時封鎖）'
+            ];
+            const causeText = accCases[Math.floor(Math.random() * accCases.length)];
+            state.safetyStanddown = true;
+            state.lastAccidentTurn = state.turn;
+            state.trust = Math.max(0, state.trust - 10);
+            state.budget -= 25;
+            m.stats.totalRuleViolations = (m.stats.totalRuleViolations || 0) + 2;
+            if (m.periodStats) {
+              m.periodStats.ruleViolations = (m.periodStats.ruleViolations || 0) + 2;
+              m.periodStats.piCare = (m.periodStats.piCare || 0) + 2;
+            }
+            accidentEvent = {
+              memberName: m.name,
+              themeTitle: theme.title,
+              causeText
+            };
+            window.LabState.addLog(state, `🚨 【労災発生!!】${m.name}が「${causeText}」！来月は全実験停止・安全活動強制（信頼-10 / 対策費-25万）。`, 'danger');
+            window.LabState.addAAR(
+              state,
+              `中央研究所で休業労災が発生し、1ヶ月間の全実験停止と安全総点検を実施`,
+              `${m.name}（社会人力${h.social}）の「${causeText}」が原因で、他メンバーの研究も1ヶ月丸ごと止まった`
+            );
+          }
+        }
+
+        // 社会人力トラブル（4ヶ月目以降解禁：購買申請・出張申請を出さずに事後請求して経理再鑑で弾かれる！）
+        if (state.turn >= C.UNLOCK.SOCIAL_TROUBLE_MONTH && h.social < 38 && Math.random() < 0.28) {
+          m.stats.totalRuleViolations += 1;
+          if (m.periodStats) {
+            m.periodStats.ruleViolations += 1;
+            m.periodStats.piCare = (m.periodStats.piCare || 0) + 1;
+          }
+          const troubleType = Math.floor(Math.random() * 3);
+          if (troubleType === 0) {
+            state.budget -= 24;
+            m.stats.totalSpend += 24;
+            if (m.periodStats) m.periodStats.spend += 24;
+            state.pendingTroubleLocks.push({
+              title: '経理部への謝罪（無断発注・事後請求）',
+              sub: `${m.name}が購買申請を出さずに24万円の試薬・分析を無断発注`,
+              memberId: m.id
+            });
+            window.LabState.addLog(state, `🚨 【決裁規定違反】${m.name}が購買申請を出さずに24万円を無断発注！経理の再鑑で弾かれ、来月のPI枠が謝罪対応で1枠拘束されます。`, 'danger');
+            window.LabState.addAAR(
+              state,
+              `経理部から中央研へ決裁ルール厳守の是正勧告`,
+              `${m.name}が購買申請を面倒くさがって直発注し、事後請求書を経理へ送りつけていた`
+            );
+          } else if (troubleType === 1) {
+            state.budget -= 9;
+            state.pendingTroubleLocks.push({
+              title: '総務・経理対応（無断出張・領収書なし）',
+              sub: `${m.name}が出張申請なしで勝手に遠方出張し精算不可`,
+              memberId: m.id
+            });
+            window.LabState.addLog(state, `🚨 【旅費規定違反】${m.name}が出張申請を出さずに勝手に学会へ行き、領収書なしで精算を要求！来月PIが経理対応で1枠拘束されます。`, 'danger');
+          } else {
+            state.factoryRel = Math.max(0, state.factoryRel - 9);
+            window.LabState.addLog(state, `💢 【挨拶トラブル】${m.name}が工場担当者に挨拶もせずサンプルを押し付け、工場友好度が低下した（-9）。`, 'warn');
+          }
+        }
+
+        // 表の月報生成（見栄・実験嫌い・社会人力で文面と申告値が変わる）
+        const prevClaim = theme.claimedProgress;
+        let nextClaim = theme.trueProgress + rawGain;
+        const suspiciousFlags = [];
+
+        if (!underWatch && h.vanity >= 65 && nextClaim < 82) {
+          // 80%詐欺：実態が低くても「78〜84%・順調」に盛る（毎朝ノート監視中は盛れない）
+          nextClaim = Math.min(86, Math.max(prevClaim, theme.trueProgress + 18 + Math.random() * 14));
+        }
+        if (h.deskBound >= 68 && !didBenchWork) {
+          suspiciousFlags.push('試薬費極少');
+        }
+        if (travelCost >= 12) {
+          suspiciousFlags.push('旅費高め');
+        }
+
+        // 月報コメント
+        let reportText = '';
+        if (h.social < 38) {
+          reportText = '既報系に対し所定条件で優位傾向を示唆（詳細は生スペクトル参照）。特記事項なし。';
+          suspiciousFlags.push('怪文書');
+        } else if (!didBenchWork && h.deskBound >= 65) {
+          reportText = [
+            '今月は先行文献の網羅的精査と発表用スライドのブラッシュアップに注力しました。全体として順調です！',
+            '展示会および外部セミナーで最新動向を収集。来月から本格合成に入る予定です（進捗80%維持）。',
+            'AI予測モデルの環境構築とフォルダ整理を完了。研究の土台は盤石です！'
+          ][Math.floor(Math.random() * 3)];
+        } else if (h.scholar >= 70) {
+          reportText = '興味深い副生成物の結晶構造を確認！量産条件は一旦置き、反応機構の論文投稿を優先したいです。';
+        } else if (h.vanity >= 68 && theme.trueProgress < 50) {
+          reportText = '微細な再現性のブレはありますが軽微です。概ね順調に進捗しており、8割方見えています！';
+        } else {
+          reportText = `処方検討と物性測定を地道に継続。${m.attrs.faculty === '工学部' ? '条件を30通り振って傾向を掴みました。' : '理論予測と実測の整合性を確認しました。'}`;
+        }
+
+        m.lastReport = {
+          month: state.turn,
+          claimedProgress: Math.min(100, Math.round(nextClaim)),
+          text: reportText,
+          reagentCost,
+          outsourceCost,
+          travelCost,
+          tripEscapes: m.lastReport.tripEscapes || 0,
+          suspiciousFlags
+        };
+        if (underWatch) {
+          m.watchMonths = Math.max(0, m.watchMonths - 1);
+          // 毎朝ノート監視のトレードオフ：本人のメンタル摩耗（監視万能を防ぐ）
+          m.motivation = Math.max(5, m.motivation - 4);
+        }
+      });
+
+      // 競合他社との特許先願レース（カウントダウン）
+      if (!theme.patentFiled && !theme.rivalPreempted && typeof theme.rivalPatentTurns === 'number') {
+        theme.rivalPatentTurns -= 1;
+        if (theme.rivalPatentTurns === 3) {
+          window.LabState.addLog(state, `⏰ 【特許先願アラート】『${theme.title}』の類似領域で独系競合が出願準備中！あと3ヶ月以内に特許出願しないと先願されます！`, 'warn');
+        } else if (theme.rivalPatentTurns <= 0) {
+          theme.rivalPreempted = true;
+          state.trust = Math.max(0, state.trust - 5);
+          window.LabState.addLog(state, `🚨 【競合に特許先願された！】『${theme.title}』で同盟国化学巨人に基本特許を先に押さえられた（事業化時利益-35% / 信頼-5）！`, 'danger');
+          window.LabState.addAAR(
+            state,
+            `『${theme.title}』の周辺特許で海外競合に先願を許す`,
+            `出願タイミングを粘りすぎた結果、同盟国化学巨人に基本特許を押さえられライセンス負担が発生した`
+          );
+        }
+      }
+
+      // ペア相性による補正と掛け合いログ（共同研究月数をカウント）
+      if (members.length >= 2) {
+        theme.pairMonths = (theme.pairMonths || 0) + 1;
+        const compatMult = 1 + (pairCompat.score / 100);
+        monthProgressGain *= compatMult;
+        if (pairCompat.score <= -8 && Math.random() < 0.55) {
+          members.forEach(m => { m.motivation = Math.max(5, m.motivation - 5); });
+          window.LabState.addLog(
+            state,
+            `⚡ 【ペア摩擦】『${theme.title}』で${members[0].name}（${members[0].attrs.degree}）と${members[1].name}（${members[1].attrs.degree}）が「純度が低い／測り方が悪い」と口論になった。`,
+            'warn'
+          );
+        } else if (pairCompat.score >= 16 && Math.random() < 0.4) {
+          theme.scaleScore = Math.min(100, theme.scaleScore + 5);
+          window.LabState.addLog(
+            state,
+            `✨ 【良ペア連携】『${theme.title}』で${members[0].name}と${members[1].name}の合成×分析が噛み合い、量産適性が向上！`,
+            'good'
+          );
+        }
+      }
+
+      // 進捗反映
+      const prevClaimed = theme.claimedProgress;
+      theme.trueProgress = Math.min(100, theme.trueProgress + monthProgressGain);
+      const maxClaim = Math.max(...members.map(m => m.lastReport.claimedProgress));
+      theme.claimedProgress = Math.min(100, Math.max(Math.round(theme.trueProgress), maxClaim));
+
+      if (Math.abs(theme.claimedProgress - prevClaimed) <= 3 && theme.claimedProgress >= 75 && theme.claimedProgress < 95) {
+        theme.stagnantMonths += 1;
+      } else {
+        theme.stagnantMonths = 0;
+      }
+    });
+
+    // テーマ未割当メンバーの基本維持費＆月報
+    activeMembers.filter(m => !m.themeId).forEach(m => {
+      state.budget -= 3;
+      m.lastReport = {
+        month: state.turn,
+        claimedProgress: 0,
+        text: '現在担当テーマがありません。新しいテーマのアサインをお待ちしています。',
+        reagentCost: 0,
+        outsourceCost: 0,
+        travelCost: 0,
+        tripEscapes: 0,
+        suspiciousFlags: []
+      };
+    });
+
+    // 予算赤字ペナルティ
+    if (state.budget < 0) {
+      state.trust = Math.max(0, state.trust - 10);
+      window.LabState.addLog(state, '💸 ラボ予算が赤字に転落！経理・役員から厳重注意を受けた（事業部信頼 -10）。', 'danger');
+    }
+
+    // 東京本社への追加予算稟議「公約」の達成／期限切れチェック
+    if (state.budgetPromises && state.budgetPromises.length > 0) {
+      const remaining = [];
+      state.budgetPromises.forEach(p => {
+        const curVal = p.kind === 'dr' ? (state.drCount || 0) : (state.patents || 0);
+        if (curVal > p.baseVal) {
+          const bonus = p.kind === 'dr' ? 5 : 3;
+          state.trust = Math.min(100, state.trust + bonus);
+          window.LabState.addLog(state, `✅ 【本社公約達成】追加予算稟議の公約「${p.desc}」を期限内に果たし、役員からの評価が上がった（信頼 +${bonus}）！`, 'good');
+        } else if (state.turn >= p.dueTurn) {
+          const pen = p.kind === 'dr' ? 14 : 10;
+          state.trust = Math.max(0, state.trust - pen);
+          window.LabState.addLog(state, `🔥 【本社公約不履行】追加予算をもらっておきながら「${p.desc}」を期限内に果たせず、東京本社役員から大目玉を食らった（信頼 -${pen}）！`, 'danger');
+        } else {
+          remaining.push(p);
+        }
+      });
+      state.budgetPromises = remaining;
+    }
+
+    // 毎月の「月報会（進捗報告会）」掛け合いログ＆「給湯室・内線」裏軋轢ログを生成
+    this.generateMonthlyMeeting(state);
+    this.generatePantryChat(state);
+
+    // 履歴記録＆次ターンへ
+    state.turn += 1;
+    state.history.push({
+      turn: state.turn,
+      budget: state.budget,
+      trust: state.trust,
+      profit: state.profit
+    });
+
+    // 新メンバー配属（段階的開示：7・13・19ターン目 ※捏造スキャンダルで採用凍結中は見送り）
+    let recruited = null;
+    if (C.UNLOCK.RECRUIT_MONTHS.includes(state.turn) && window.LabState.getActiveMembers(state).length < C.MAX_MEMBERS) {
+      if (state.recruitFrozen) {
+        window.LabState.addLog(state, '🚫 【採用見送り】過去の研究不正スキャンダルにより大学推薦ルートが凍結されており、今期の新規配属はゼロとなった。', 'danger');
+      } else {
+        const usedNames = new Set(state.members.map(m => m.name));
+        recruited = window.LabPersonnel.createMember(state.nextMemberSeq++, usedNames, 'random', state.turn);
+        state.members.push(recruited);
+        window.LabState.addLog(state, `👤 【新配属】${recruited.name}（${recruited.attrs.univ}/${recruited.attrs.degree}/${recruited.attrs.faculty}/${recruited.attrs.role}）が研究室に着任しました！`, 'good');
+      }
+    }
+
+    // 時代の変化：後半の有事・戦時体制タイムライン（TD戦役と同時進行・固有名詞なし）
+    let warNotice = null;
+    if (state.turn === 19) {
+      state.warPhase = 1;
+      warNotice = {
+        title: '📰 【社内緊急通達】近隣国の電撃侵攻 ＆ 戦時調達体制への移行',
+        body: '今朝、近隣国が国境前線へ突如侵攻を開始したとの速報が入った。中央の指揮系統が混乱する中、北方・地方の後方警備基地が必死に防戦しているという。<br/><br/>東京本社より「当面、海外製試薬の輸入遅延と価格高騰（+15%）が見込まれる。国産原料での開発と、近く降りてくる<strong>緊急の軍需・デュアルユース素材要望</strong>へ備えよ」との通達が届いた。'
+      };
+      window.LabState.addLog(state, '📰 【有事発生】近隣国が電撃侵攻！北方で戦闘が発生し、海外試薬の調達コストが上昇した。', 'danger');
+    } else if (state.turn === 21) {
+      warNotice = {
+        title: '🚨 【緊急要望】東京本社より軍需・デュアルユース開発枠が解禁',
+        body: '防衛調達部門と東京本社から緊急要請が到着。<strong>「【戦時緊急】電磁波吸収ステルス複合装甲材」「【戦時緊急】同盟国規格対応・耐寒推進薬バインダー」</strong>の2案件が新規テーマ候補へ最優先追加された！<br/><br/>難易度は高いが、事業化できれば莫大な特需利益と信頼をもたらす。'
+      };
+      window.LabState.addLog(state, '🚨 【軍需緊急要望】新規テーマ候補に戦時デュアルユース案件2件が緊急追加された！', 'warn');
+    } else if (state.turn === 25) {
+      state.warPhase = 2;
+      window.LabState.addLog(state, '📰 【戦況速報】敵先遣隊を本土から撃退！連邦政府は同盟国支援のため遠征軍の海外派遣を決定した。', 'info');
+    } else if (state.turn === 30) {
+      state.warPhase = 3;
+      state.budget += 60;
+      state.factoryRel = Math.min(100, state.factoryRel + 8);
+      warNotice = {
+        title: '🕊️ 【号外】遠征軍の反攻により停戦成立 ＆ 戦後復興特需',
+        body: '海外へ派遣されていた連邦遠征軍が同盟国軍と合流し、敵の最終兵器生産拠点を無力化したことでついに停戦が成立した！<br/><br/>戦後復興と国産インフラ更新の特需により、工場ラインがフル稼働を開始。東京本社から復興特別予算 <strong>+60万円</strong> が配賦され、輸入試薬価格も平時へ戻った（工場友好 +8）。'
+      };
+      window.LabState.addLog(state, '🕊️ 【停戦成立】遠征軍の奮戦で戦争が終結！戦後復興特需により特別予算+60万・工場友好+8。', 'good');
+    }
+
+    // 事業部リクエストを適宜補充（平時は通常案件、ターン21以降は戦時緊急案件も優先提示）
+    const usedReqIds = new Set(state.themes.map(t => t.reqId));
+    const eligible = window.LAB_DATA.BUSINESS_REQUESTS.filter(r => !r.isWartime || state.turn >= 21);
+    const pool = eligible.filter(r => !usedReqIds.has(r.id));
+    // 戦時緊急案件が未着手ならリスト先頭へ
+    pool.sort((a, b) => (b.isWartime ? 1 : 0) - (a.isWartime ? 1 : 0));
+    state.availableRequests = (pool.length > 0 ? pool : eligible)
+      .slice(0, 5)
+      .map(r => r.id);
+
+    // 終了判定（信頼0 または 36ヶ月完走）
+    if (state.trust <= 0 || state.turn > C.TOTAL_MONTHS) {
+      state.gameOver = true;
+      state.ending = window.LabEvents.resolveEnding(state);
+      return { gameOver: true, recruited, triggerEval: false, bizDemand: null, caughtIncidents: [], warNotice: null, accidentEvent: null };
+    }
+
+    // 次月のスケジュール＆購買/出張申請トレイを生成
+    window.LabState.buildMonthlySchedule(state);
+    this.generateApprovalRequests(state);
+
+    // 半期査定（9月・3月の終了後＝ターン7, 13, 19, 25, 31）
+    const triggerEval = (state.turn > 1 && (state.turn - 1) % 6 === 0);
+
+    // 事業部無茶振りイベント（7ターン目以降・難易度に応じた確率）
+    const diffCfg = (C.DIFFICULTY && C.DIFFICULTY[state.difficulty || 'normal']) || { demandProb: 0.35 };
+    let bizDemand = null;
+    if (!triggerEval && !warNotice && !accidentEvent && state.turn >= 7 && Math.random() < diffCfg.demandProb) {
+      const list = window.LAB_DATA.BUSINESS_DEMANDS;
+      bizDemand = list[Math.floor(Math.random() * list.length)];
+    }
+
+    return { gameOver: false, recruited, triggerEval, bizDemand, caughtIncidents, warNotice, accidentEvent };
+  },
+
+  // 研究員同士の「月報会（進捗報告会）」掛け合い議事録を生成
+  generateMonthlyMeeting(state) {
+    const active = window.LabState.getActiveMembers(state);
+    const presenters = active.filter(m => m.themeId);
+    if (presenters.length === 0 || active.length < 2) {
+      state.meetingMinutes = [];
+      return;
+    }
+
+    // 違和感（過大申告・実験してない・浪費・社会人力ゼロ・学者暴走）がある発表者を優先してピック
+    const scored = presenters.map(m => {
+      const th = window.LabState.getThemeById(state, m.themeId);
+      const gap = th ? (th.claimedProgress - th.trueProgress) : 0;
+      let drama = Math.random() * 20;
+      if (gap >= 12) drama += 35;
+      if (m.hidden.deskBound >= 65) drama += 30;
+      if (m.hidden.social < 38) drama += 28;
+      if (m.hidden.spender >= 65) drama += 22;
+      if (m.hidden.scholar >= 68) drama += 20;
+      return { m, th, gap, drama };
+    }).sort((a, b) => b.drama - a.drama);
+
+    const target = scored[0];
+    const p = target.m;
+    const th = target.th;
+    const peers = active.filter(m => m.id !== p.id);
+    const minutes = [];
+
+    const addLine = (member, text, tone = 'info') => {
+      minutes.push({
+        memberId: member.id,
+        name: member.name,
+        roleTag: `${member.attrs.degree}/${member.attrs.faculty}/${member.attrs.role}`,
+        text,
+        tone
+      });
+      // 研究員の付箋モーダル用「📌 発言クリップ」へ自動蓄積（最新3件）
+      if (!Array.isArray(member.speechClips)) member.speechClips = [];
+      member.speechClips.unshift(`[${window.LabState.formatDate(state.turn)} 月報会] ${text}`);
+      if (member.speechClips.length > 3) member.speechClips.length = 3;
+    };
+
+    // 1. 発表者の報告
+    if (p.hidden.social < 38) {
+      addLine(p, `（生のNMRスペクトルと8ptの文字がびっしり並んだスライドを無言で投影）「……『${th.title.slice(0, 12)}…』、以上です。」`, 'warn');
+    } else if (target.gap >= 12 || p.hidden.deskBound >= 65) {
+      addLine(p, `「『${th.title.slice(0, 12)}…』は進捗${Math.round(th.claimedProgress)}%です！先行調査とスライド整理を中心に、全体として極めて順調です！」`, 'info');
+    } else if (p.hidden.scholar >= 68) {
+      addLine(p, `「量産コストは一旦置いていますが、副生成物の結晶構造が非常に面白く、まず論文を仕上げたいと考えています！」`, 'info');
+    } else if (p.hidden.spender >= 65) {
+      addLine(p, `「外部の高精度分析と特注試薬を投入した結果、非常に綺麗なデータが取れました！」`, 'info');
+    } else if (p.attrs.faculty === '工学部') {
+      addLine(p, `「条件を40通り力技で振り切って、ようやく目標物性のスイートスポットが見えてきました（進捗${Math.round(th.claimedProgress)}%）。」`, 'good');
+    } else {
+      addLine(p, `「理論モデルと実測値の整合性を確認できました。次は再現性検証へ進みます（進捗${Math.round(th.claimedProgress)}%）。」`, 'good');
+    }
+
+    // 2. 同僚1人目からの鋭いツッコミ ＋ 3. 発表者の反論・言い訳・マウント返し（バチバチのラリー！）
+    const c1 = peers[0];
+    if (c1) {
+      if (target.gap >= 12 || p.hidden.deskBound >= 65) {
+        if (c1.hidden.scholar >= 60 || c1.attrs.role === '物性・分析系') {
+          addLine(c1, `「……${p.name}さん、そのグラフの再現性データ（n数）と誤差棒が抜けていませんか？生データを見せてもらえます？」`, 'danger');
+          addLine(p, `「あ、いや、生データは今整理中でして！傾向としてはもう8割方見えているんですよ、細かいところに拘りすぎでは？」`, 'warn');
+        } else {
+          addLine(c1, `「失礼ですが、先月からずっと進捗が変わってないように見えます。今月、ドラフトで何回合成しました？」`, 'warn');
+          addLine(p, `「やみくもにフラスコを振ればいいってもんじゃないんです！今は文献調査と戦略立案のフェーズなんですよ！」`, 'warn');
+        }
+      } else if (p.hidden.social < 38) {
+        addLine(c1, `「あの……主語と結論がどこにあるか全く読み取れないんですが。このまま事業部に出したら一蹴されますよ？」`, 'warn');
+        addLine(p, `「スペクトルを見れば自明です。わからない側の勉強不足では？」`, 'danger');
+      } else if (p.hidden.spender >= 65) {
+        addLine(c1, `「データは綺麗ですけど、その外注と特注試薬で今月いくらかかったんですか……ラボの予算が持ちませんよ。」`, 'warn');
+        addLine(p, `「ケチなこと言わないでくださいよ！いいデータを出すには投資が必要なんです！」`, 'warn');
+      } else if (p.attrs.faculty === '工学部' && c1.attrs.faculty === '理学部') {
+        addLine(c1, `「40条件の絨毯爆撃は立派ですが、なぜその配合で効くのか理論的な裏付けがないと、ただの当てずっぽうですよ？」`, 'warn');
+        addLine(p, `「『なぜ』を3年考えてる間に競合に負けるんですよ！まずはn=100で再現して工場で動くものを作るのが先でしょう！」`, 'warn');
+      } else if (p.attrs.faculty === '理学部' && c1.attrs.faculty === '工学部') {
+        addLine(c1, `「理論が美しいのは分かりましたが、それ単一試薬ロットのn=3ですよね？工場の安い工業用原料で本当に動きます？」`, 'warn');
+        addLine(p, `「反応機構上、不純物がなければ動くはずです。原料の精製は工場側の工程管理の問題では？」`, 'warn');
+      } else if (p.attrs.degree === '社会人博士' && c1.attrs.degree === '課程博士') {
+        addLine(c1, `「ふーん、企業内の実務まとめとしては無難ですね。ただ学術的な新規性は少し物足りないかな。」`, 'warn');
+        addLine(p, `「（こめかみに青筋）……ここは大学じゃなく会社なんです。論文だけ書いて赤字を出すわけにはいかないんですよ。」`, 'danger');
+      } else {
+        addLine(c1, `「なるほど、筋が良さそうですね。物性評価の再現性が取れれば次の製品化会議（DR）にかけられそうです。」`, 'good');
+      }
+    }
+
+    // 4. 同僚2人目からの追い打ち・場をつなぐ一言
+    const c2 = peers[1];
+    if (c2) {
+      if (c2.hidden.vanity >= 65 && c2.hidden.deskBound >= 65) {
+        addLine(c2, `「いやぁ、まずは外からのトレンド把握も大事ですからね！私も来週また展示会に行ってきますよ！」`, 'info');
+      } else if (c2.attrs.role !== p.attrs.role && target.gap < 10) {
+        addLine(c2, `「${p.attrs.role === '合成系' ? 'サンプルを回してもらえれば、うちの分析装置で優先的に測りますよ。' : '分析条件が決まれば、こちらで合成処方を微調整しますよ。'}」`, 'good');
+      } else if (c2.hidden.social < 38) {
+        addLine(c2, `「（パソコン画面を見たまま無言で頷き、一言も発さずに会議を終えた）」`, 'info');
+      } else if (target.gap >= 12 || p.hidden.deskBound >= 65) {
+        addLine(c2, `「（小声で）……あいつ、室長がいる日に限って出張で逃げてないか？」`, 'warn');
+      } else {
+        addLine(c2, `「（場の空気を察しつつ）……と、とにかく特許出願のタイミングだけ知財部と早めに握っておきましょうか。」`, 'info');
+      }
+    }
+
+    state.meetingMinutes = minutes;
+  },
+
+  // 会議の外で起きる「☕ 給湯室・内線ログ」（学歴・専門・工場・査定のリアルな軋轢）
+  generatePantryChat(state) {
+    const active = window.LabState.getActiveMembers(state);
+    if (active.length < 2) { state.pantryChat = null; return; }
+
+    const candidates = [];
+
+    // 1. ペア編成中の「合成系 vs 物性・分析系」または「課程博士 vs 社会人博士」の摩擦
+    const pairThemes = state.themes.filter(t => t.status === 'active' && t.memberIds.length >= 2);
+    pairThemes.forEach(t => {
+      const m1 = window.LabState.getMemberById(state, t.memberIds[0]);
+      const m2 = window.LabState.getMemberById(state, t.memberIds[1]);
+      if (!m1 || !m2 || m1.resigned || m2.resigned) return;
+      const degs = [m1.attrs.degree, m2.attrs.degree];
+      if (degs.includes('課程博士') && degs.includes('社会人博士')) {
+        const phd = m1.attrs.degree === '課程博士' ? m1 : m2;
+        const soc = m1.attrs.degree === '社会人博士' ? m1 : m2;
+        candidates.push({
+          title: '☕ 給湯室（課程博士 vs 社会人博士）',
+          lines: [
+            { speaker: `${phd.name}(課程博士)`, text: `「${soc.name}さんって、企業の実績まとめで博士取ったんですよね？やっぱり基礎理論の詰めが甘いなぁ…」`, tone: 'danger' },
+            { speaker: `${soc.name}(社会人博士)`, text: `「（聞こえてますよ……工場と調整して金稼いでるのは誰だと思ってるんだ）」`, tone: 'warn' }
+          ]
+        });
+      }
+      if (m1.attrs.role !== m2.attrs.role) {
+        const syn = m1.attrs.role === '合成系' ? m1 : m2;
+        const ana = m1.attrs.role === '物性・分析系' ? m1 : m2;
+        candidates.push({
+          title: '🧪 実験室廊下（合成系 vs 分析系）',
+          lines: [
+            { speaker: `${ana.name}(分析系)`, text: `「${syn.name}さん、昨日もらったサンプル不純物だらけで再現性ゼロなんですけど！ちゃんと精製しました？」`, tone: 'warn' },
+            { speaker: `${syn.name}(合成系)`, text: `「こっちは完璧に合成してます！そっちの前処理か装置のキャリブレーションがおかしいんでしょ！」`, tone: 'danger' }
+          ]
+        });
+      }
+    });
+
+    // 2. 出張逃げ・実験嫌いへの同僚の陰口
+    const bluffer = active.find(m => m.hidden.deskBound >= 65);
+    const worker = active.find(m => m.id !== (bluffer && bluffer.id) && m.hidden.deskBound < 45);
+    if (bluffer && worker) {
+      candidates.push({
+        title: '☕ 給湯室の陰口（出張逃げ疑惑）',
+        lines: [
+          { speaker: worker.name, text: `「ねぇ、${bluffer.name}さんって室長がラボにいる週に限って必ず展示会出張を入れてない？」`, tone: 'warn' },
+          { speaker: '別の研究員', text: `「しかもドラフトの上が先月から1ミリも動いてないんだよな……。あの綺麗なスライドだけで評価されたら辞めるぞマジで。」`, tone: 'danger' }
+        ]
+      });
+    }
+
+    // 3. 社会人力ゼロに対する工場・経理からの怒りの内線
+    const lowSoc = active.find(m => m.hidden.social < 38);
+    if (lowSoc) {
+      candidates.push({
+        title: '☎️ 工場・経理からの怒りの内線',
+        lines: [
+          { speaker: '製造工場・課長', text: `「室長！そっちの${lowSoc.name}君、挨拶もせずに『これ測っといて』ってラベル無しサンプル置いて帰ったぞ！どうなってるんだ！」`, tone: 'danger' },
+          { speaker: '経理部・担当', text: `「あと室長、${lowSoc.name}さんの領収書が白紙のまま社内便で届きました。再鑑できませんのでご指導ください！」`, tone: 'warn' }
+        ]
+      });
+    }
+
+    // 4. 戦時体制下の現場の会話（ターン19〜29）
+    if (state.warPhase === 1 || state.warPhase === 2) {
+      candidates.push({
+        title: '☕ 休憩室のニュース談義（戦時体制）',
+        lines: [
+          { speaker: active[0].name, text: `「輸入試薬の納期がまた延びましたね……。北方の防衛線、大丈夫なんでしょうか。」`, tone: 'warn' },
+          { speaker: active[1].name, text: `「俺たちにできるのは、国産原料で工場が回る処方を1日でも早く上げることだけですよ。」`, tone: 'info' }
+        ]
+      });
+    }
+
+    // 5. デフォルトの日常ボヤき
+    if (candidates.length === 0) {
+      candidates.push({
+        title: '☕ 給湯室のボヤき',
+        lines: [
+          { speaker: active[0].name, text: `「東京本社の役員って、フラスコでできた翌月に工場で量産できると思ってる節ありますよね。」`, tone: 'info' },
+          { speaker: active[1].name, text: `「ほんとそれです。室長も上と下の板挟みで大変ですね……。」`, tone: 'info' }
+        ]
+      });
+    }
+
+    state.pantryChat = candidates[Math.floor(Math.random() * candidates.length)];
+  }
+};
