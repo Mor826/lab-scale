@@ -751,8 +751,12 @@ window.LabEvents = {
 
     // 半期・年度予算の配賦（単年度会計：4月は前年度残高を回収リセット＋余らせすぎ減額査定）
     const kpi = window.LAB_CONFIG.DEPT_KPI;
+    const launchedNow = typeof state.launchedCount === 'number'
+      ? state.launchedCount
+      : (state.themes || []).filter(t => t.status === 'launched').length;
+    const launchGoal = kpi.launched || kpi.drCount || 3;
     const kpiRatio = (
-      Math.min(1, (state.drCount || 0) / kpi.drCount) +
+      Math.min(1, launchedNow / launchGoal) +
       Math.min(1, (state.patents || 0) / kpi.patents) +
       Math.min(1, (state.pubsCount || 0) / kpi.pubs)
     ) / 3;
@@ -789,13 +793,17 @@ window.LabEvents = {
   // 総合スコア算出（歴代室長番付用）
   computeScore(state) {
     const k = window.LAB_CONFIG.DEPT_KPI;
-    const kpiDone = ((state.drCount || 0) >= k.drCount ? 1 : 0) + ((state.patents || 0) >= k.patents ? 1 : 0) + ((state.pubsCount || 0) >= k.pubs ? 1 : 0);
+    const launchedNow = typeof state.launchedCount === 'number'
+      ? state.launchedCount
+      : (state.themes || []).filter(t => t.status === 'launched').length;
+    const launchGoal = k.launched || k.drCount || 3;
+    const kpiDone = (launchedNow >= launchGoal ? 1 : 0) + ((state.patents || 0) >= k.patents ? 1 : 0) + ((state.pubsCount || 0) >= k.pubs ? 1 : 0);
     const diffCfg = (window.LAB_CONFIG.DIFFICULTY && window.LAB_CONFIG.DIFFICULTY[state.difficulty || 'normal']) || { scoreMult: 1.0 };
     const raw = Math.round(
       (state.profit || 0) * 140 +
       kpiDone * 200 +
       (state.trust || 0) * 4 +
-      (state.drCount || 0) * 60 +
+      launchedNow * 80 +
       (state.patents || 0) * 45 +
       (state.pubsCount || 0) * 30 -
       (state.resignedCount || 0) * 80

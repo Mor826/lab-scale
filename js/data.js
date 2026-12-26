@@ -512,7 +512,11 @@ window.LAB_DATA = {
       title: '伝説の中央研',
       cond: (st) => {
         const k = window.LAB_CONFIG.DEPT_KPI;
-        const kpiHit = ((st.drCount || 0) >= k.drCount ? 1 : 0) + ((st.patents || 0) >= k.patents ? 1 : 0) + ((st.pubsCount || 0) >= k.pubs ? 1 : 0);
+        const launchedNow = typeof st.launchedCount === 'number'
+          ? st.launchedCount
+          : (st.themes || []).filter(t => t.status === 'launched').length;
+        const launchGoal = k.launched || k.drCount || 3;
+        const kpiHit = (launchedNow >= launchGoal ? 1 : 0) + ((st.patents || 0) >= k.patents ? 1 : 0) + ((st.pubsCount || 0) >= k.pubs ? 1 : 0);
         return st.profit >= 5.0 && st.trust >= 65 && st.resignedCount <= 1 && kpiHit >= 2;
       },
       desc: '複数の大型テーマを工場量産へ乗せ、部署KPIと事業部信頼、研究員の誇りをすべて両立した名PI。社史と技術史に名が刻まれた。'

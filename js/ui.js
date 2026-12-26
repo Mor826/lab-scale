@@ -582,7 +582,11 @@ window.LabUI = {
     ` : '';
 
     const kpi = window.LAB_CONFIG.DEPT_KPI;
-    const kpiDone = ((state.drCount || 0) >= kpi.drCount ? 1 : 0) + ((state.patents || 0) >= kpi.patents ? 1 : 0) + ((state.pubsCount || 0) >= kpi.pubs ? 1 : 0);
+    const launchedNow = typeof state.launchedCount === 'number'
+      ? state.launchedCount
+      : (state.themes || []).filter(t => t.status === 'launched').length;
+    const launchGoal = kpi.launched || kpi.drCount || 3;
+    const kpiDone = (launchedNow >= launchGoal ? 1 : 0) + ((state.patents || 0) >= kpi.patents ? 1 : 0) + ((state.pubsCount || 0) >= kpi.pubs ? 1 : 0);
     const finalScore = window.LabEvents.computeScore(state);
     const savedName = window.LabOnline ? window.LabOnline.getSavedPlayerName() : '';
 
@@ -598,7 +602,7 @@ window.LabUI = {
           <span>総合スコア: <strong>${finalScore.toLocaleString()}pt</strong></span>
           <span>累計利益: <strong>${state.profit.toFixed(1)}億円</strong></span>
           <span>事業部信頼: <strong>${state.trust}</strong></span>
-          <span>DR開催: <strong>${state.drCount || 0}/${kpi.drCount}</strong></span>
+          <span>事業化(採用): <strong>${launchedNow}/${launchGoal}</strong></span>
           <span>特許: <strong>${state.patents || 0}/${kpi.patents}</strong></span>
           <span>学会/論文: <strong>${state.pubsCount || 0}/${kpi.pubs}</strong></span>
           <span>退職者: <strong>${state.resignedCount}名</strong></span>
@@ -687,7 +691,7 @@ window.LabUI = {
       lines.push(`# ラボ・スケール（LAB SCALE）3年間プレイ記録`);
       lines.push(`- 任期終了：${window.LabState.formatDate(Math.min(state.turn, 36))}`);
       lines.push(`- 称号：『${end.title}』`);
-      lines.push(`- 成績：累計利益 ${state.profit.toFixed(1)}億円 / 事業部信頼 ${state.trust} / DR ${state.drCount || 0}/${kpi.drCount} / 特許 ${state.patents || 0}/${kpi.patents} / 学会・論文 ${state.pubsCount || 0}/${kpi.pubs} / 退職者 ${state.resignedCount}名`);
+      lines.push(`- 成績：累計利益 ${state.profit.toFixed(1)}億円 / 事業部信頼 ${state.trust} / 事業化(採用) ${launchedNow}/${launchGoal} / 特許 ${state.patents || 0}/${kpi.patents} / 学会・論文 ${state.pubsCount || 0}/${kpi.pubs} / 退職者 ${state.resignedCount}名`);
       lines.push('');
       lines.push('## 研究員・隠し性格（0-100）答え合わせ');
       state.members.forEach(m => {

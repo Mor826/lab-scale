@@ -6,6 +6,10 @@ window.LabApp = {
   evalGrades: {},
 
   init() {
+    const verEl = document.getElementById('startSubVersion');
+    if (verEl && window.LAB_CONFIG && window.LAB_CONFIG.VERSION) {
+      verEl.textContent = `LAB SCALE (Ver ${window.LAB_CONFIG.VERSION})`;
+    }
     if (window.LabOnline) window.LabOnline.initAnalytics();
     const saved = window.LabStorage.load();
     if (saved && !saved.gameOver) {
@@ -85,7 +89,7 @@ window.LabApp = {
   openArchiveLazy() {
     const show = () => { if (window.LabArchive) window.LabArchive.open(); };
     if (window.LabArchive) return show();
-    window.LabUtils.loadScriptOnce('js/archive.js?v=20261227v5')
+    window.LabUtils.loadScriptOnce('js/archive.js?v=20261227v6')
       .then(show)
       .catch(() => alert('白書データの読み込みに失敗しました。'));
   },
@@ -616,8 +620,12 @@ window.LabApp = {
         if (el && !el.classList.contains('hidden')) el.classList.add('hidden');
       });
       const evClose = document.getElementById('btnCloseEvent');
-      if (evClose && !evClose.classList.contains('hidden')) {
-        document.getElementById('eventModal').classList.add('hidden');
+      const evModal = document.getElementById('eventModal');
+      if (evClose && !evClose.classList.contains('hidden') && evModal && !evModal.classList.contains('hidden')) {
+        evModal.classList.add('hidden');
+        if (this.state && this.state.gameOver) {
+          window.LabUI.showEndingAAR(this.state);
+        }
       }
     });
 
