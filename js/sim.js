@@ -214,7 +214,7 @@ window.LabSim = {
               results.push(`📄 【査読論文採択】${m.name}の査読付き論文が正式アクセプト！（対外発表 +3pt / 事業部信頼 +8）${rewriteNote}`);
             } else if (req.pubTier === 'international') {
               state.pubsCount = (state.pubsCount || 0) + 2;
-              if (m.periodStats) m.periodStats.conferences += 2;
+              if (m.periodStats) m.periodStats.conferences += 1;
               m.stats.totalConferences = (m.stats.totalConferences || 0) + 1;
               state.trust = Math.min(100, state.trust + 5);
               results.push(`🌐 【国際会議採択】${m.name}の査読付き国際会議発表が好評を博した！（対外発表 +2pt / 信頼 +5）${rewriteNote}`);
@@ -1059,7 +1059,7 @@ window.LabSim = {
       }
 
       // 3. 年度末（1〜2月）の謎の予算押し付け
-      if (!hqEvent && (calM === 1 || calM === 2) && (state.lastBudgetDumpYear || 0) !== Math.floor(state.turn / 12) && Math.random() < 0.45) {
+      if (!hqEvent && (calM === 1 || calM === 2) && (state.lastBudgetDumpYear === undefined ? -1 : state.lastBudgetDumpYear) !== Math.floor(state.turn / 12) && Math.random() < 0.45) {
         state.lastBudgetDumpYear = Math.floor(state.turn / 12);
         hqEvent = { kind: 'budget_dump', amount: 45 };
       }

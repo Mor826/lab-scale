@@ -793,7 +793,7 @@ window.LabApp = {
       </div>
       <div class="report-meta">
         <span>ここまでの累計利益: <strong>${this.state.profit.toFixed(1)}億円</strong></span>
-        <span>DR: <strong>${this.state.drCount || 0}回</strong></span>
+        <span>事業化(採用): <strong>${typeof this.state.launchedCount === 'number' ? this.state.launchedCount : (this.state.themes || []).filter(t => t.status === 'launched').length}件</strong></span>
         <span>特許: <strong>${this.state.patents || 0}件</strong></span>
         <span>対外発表: <strong>${this.state.pubsCount || 0}pt</strong></span>
       </div>
@@ -1292,17 +1292,25 @@ window.LabApp = {
         return;
       }
 
-      // ペア追加
+      // ペア追加／0人テーマへの後任リーダー配属
       if (t.dataset.addPair) {
         const th = window.LabState.getThemeById(this.state, t.dataset.addPair);
         const free = window.LabState.getActiveMembers(this.state).filter(m => !m.themeId);
         if (th && free.length > 0) {
-          const lead = window.LabState.getMemberById(this.state, th.memberIds[0]);
+          const lead = th.memberIds.length > 0 ? window.LabState.getMemberById(this.state, th.memberIds[0]) : null;
+          const isLeadAssign = !lead;
           const bodyHtml = free.map(m => {
-            if (m.isElite) {
+            if (!isLeadAssign && m.isElite) {
               return `<button class="btn-secondary btn-block" style="margin-bottom:6px;text-align:left;opacity:0.55" disabled>
                 <strong>${window.LabUtils.escapeHtml(m.name)}</strong>（${m.attrs.degree}/${m.attrs.faculty}/${m.attrs.role}） <span class="badge danger">🎖️本社期待枠</span><br/>
-                <span style="font-size:11px;color:#b91c1c">※薩長肥系名門の本社推薦枠のためサブ配置不可（必ず新規テーマのリーダーへ）</span>
+                <span style="font-size:11px;color:#b91c1c">※薩長肥系名門の本社推薦枠のためサブ配置不可（リーダー配属のみ可）</span>
+              </button>`;
+            }
+            if (isLeadAssign) {
+              const fieldHit = m.attrs.field === th.reqField ? '◎専門一致' : '専門外';
+              return `<button class="btn-secondary btn-block" style="margin-bottom:6px;text-align:left" data-confirm-pair="${th.id}|${m.id}">
+                <strong>${window.LabUtils.escapeHtml(m.name)}</strong>（${m.attrs.degree}/${m.attrs.faculty}/${m.attrs.role}）${m.isElite ? ' <span class="badge danger">🎖️本社期待枠</span>' : ''}<br/>
+                <span style="font-size:11px;color:var(--text-muted)">後任リーダーとして配属（${fieldHit}）</span>
               </button>`;
             }
             const c = window.LabPersonnel.calcPairCompatibility(lead, m);
@@ -1311,7 +1319,8 @@ window.LabApp = {
               <span style="font-size:11px;color:var(--text-muted)">相性: ${c.label}（${c.notes.join(' / ')}）</span>
             </button>`;
           }).join('');
-          window.LabUI.showEventModal(`🤝 『${th.title}』へ相棒を追加`, bodyHtml, '<button class="btn-ghost btn-block" data-close="eventModal">キャンセル</button>', true);
+          const modalTitle = isLeadAssign ? `👤 『${th.title}』へ後任リーダーを配属` : `🤝 『${th.title}』へ相棒を追加`;
+          window.LabUI.showEventModal(modalTitle, bodyHtml, '<button class="btn-ghost btn-block" data-close="eventModal">キャンセル</button>', true);
         }
         return;
       }
@@ -1320,9 +1329,10 @@ window.LabApp = {
         const th = window.LabState.getThemeById(this.state, tid);
         const m = window.LabState.getMemberById(this.state, mid);
         if (th && m) {
+          const wasEmpty = th.memberIds.length === 0;
           th.memberIds.push(m.id);
           m.themeId = th.id;
-          window.LabState.addLog(this.state, `🤝 『${th.title}』に${m.name}をペア配属した。`, 'info');
+          window.LabState.addLog(this.state, wasEmpty ? `👤 『${th.title}』の後任リーダーとして${m.name}を配属した。` : `🤝 『${th.title}』に${m.name}をペア配属した。`, 'info');
           window.LabAudio.stamp();
           window.LabUI.hideEventModal();
           window.LabStorage.save(this.state);

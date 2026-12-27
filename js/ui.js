@@ -418,6 +418,7 @@ window.LabUI = {
         </div>
       ` : '';
 
+      const canAssignLead = members.length === 0 && freeMembers.length > 0;
       const canPairAdd = pairUnlocked && members.length === 1 && freeMembers.length > 0;
       const canPatent = !t.patentFiled && !t.rivalPreempted && t.claimedProgress >= 55;
       const canLaunch = t.claimedProgress >= 85;
@@ -453,6 +454,7 @@ window.LabUI = {
               `).join('')}
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${canAssignLead ? `<button class="btn-secondary btn-sm" data-add-pair="${t.id}">👤 後任を配属</button>` : ''}
               ${canPairAdd ? `<button class="btn-secondary btn-sm" data-add-pair="${t.id}">＋ ペア追加</button>` : ''}
               ${canPatent ? `<button class="btn-secondary btn-sm" data-file-patent="${t.id}" ${state.budget < window.LAB_CONFIG.PATENT_COST ? 'disabled title="残予算不足のため出願不可"' : ''}>📜 特許出願(${window.LAB_CONFIG.PATENT_COST}万)</button>` : ''}
               ${canLaunch ? `<button class="btn-primary btn-sm" data-launch-theme="${t.id}">🏭 製品化会議(DR)へ</button>` : ''}
@@ -545,7 +547,7 @@ window.LabUI = {
 
     const memberRows = state.members.map(m => `
       <tr>
-        <td><strong>${m.name}</strong><br/><span style="color:#64748b">${m.attrs.degree}/${m.attrs.faculty}</span>${m.resigned ? `<br/><span style="color:#dc2626">${m.dismissed ? '懲戒解雇' : (m.transferred ? '配置転換' : '退職')}</span>` : ''}</td>
+        <td><strong>${m.name}</strong><br/><span style="color:#64748b">${m.attrs.degree}/${m.attrs.faculty}</span>${m.resigned ? `<br/><span style="color:${m.promoted ? '#0284c7' : '#dc2626'}">${m.promoted ? '本社栄転' : (m.dismissed ? '懲戒解雇' : (m.transferred ? '配置転換' : '退職'))}</span>` : ''}</td>
         <td>地力:${m.hidden.skill} / 学者:${m.hidden.scholar}<br/>実験嫌:${m.hidden.deskBound} / 浪費:${m.hidden.spender}<br/>見栄:${m.hidden.vanity} / 社会:${m.hidden.social}</td>
         <td>出張逃:${m.stats.totalTripEscapes}回<br/>無実験:${m.stats.totalMonthsNoBench}ヶ月<br/>違反:${m.stats.totalRuleViolations}回</td>
       </tr>
@@ -566,7 +568,13 @@ window.LabUI = {
       <div class="log-list">
         ${departed.map(m => {
           let story = '';
-          if (m.dismissed) {
+          if (m.promoted) {
+            if (m.hidden.deskBound >= 65 || m.hidden.skill < 48) {
+              story = `東京本社・技術企画部へ栄転した${m.name}は、実験現場を知らないまま横文字だらけのDX中期計画を乱発し、本社役員たちを大いに振り回しているという。`;
+            } else {
+              story = `東京本社・技術企画部へ栄転した${m.name}は、地方中央研の現場事情を代弁する貴重な橋渡し役として、本社からの無茶振りを裏で食い止めている。`;
+            }
+          } else if (m.dismissed) {
             story = `${m.name}は研究不正による懲戒解雇後、化学業界を去り別業種へ転じた。出身大学の研究室は翌年から自社への推薦枠を失った。`;
           } else if (m.transferred) {
             story = `本社総務部へ配置転換された${m.name}は、皮肉にも翌年から「旅費精算と稟議書の鬼チェック担当」として中央研を震え上がらせた。`;

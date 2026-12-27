@@ -1073,3 +1073,30 @@ html, body {
   #tabReports  { grid-column: 2; grid-row: 1; }
   #tabThemes   { grid-column: 2; grid-row: 2; }
 }
+
+/* 400px以下（極小スマホ・HARD表示）での上部HUDはみ出し防止微調整 */
+@media (max-width: 400px) {
+  .top-hud {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .hud-date {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .hud-metrics {
+    gap: 3px;
+  }
+  .metric {
+    min-width: 40px;
+    padding: 2px 4px;
+  }
+  .metric-val {
+    font-size: 11.5px;
+  }
+  .icon-btn {
+    width: 26px;
+    height: 26px;
+    font-size: 12px;
+  }
+}
