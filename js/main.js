@@ -41,7 +41,8 @@ window.LabApp = {
     const meta = window.LabStorage.loadMeta();
     const achieved = new Set(meta.endings || []);
     const allEnds = window.LAB_DATA.ENDINGS.concat([
-      { id: 'dissolved', title: '中央研・探索グループ解散', desc: '事業部信頼ゼロによる途中解散エンド。' }
+      { id: 'dissolved', title: '中央研・探索グループ解散', desc: '事業部信頼ゼロによる途中解散エンド。' },
+      { id: 'budget_fired', title: '二期連続赤字・PI更迭', desc: '半期決算で2期連続赤字を計上したことによる室長解任エンド。' }
     ]);
     const bodyHtml = `
       <p class="panel-hint">累計完走回数：<strong>${meta.clearedCount || 0}回</strong> ／ 達成エンディング：<strong>${achieved.size} / ${allEnds.length}</strong></p>
@@ -89,7 +90,7 @@ window.LabApp = {
   openArchiveLazy() {
     const show = () => { if (window.LabArchive) window.LabArchive.open(); };
     if (window.LabArchive) return show();
-    window.LabUtils.loadScriptOnce('js/archive.js?v=20261227v6')
+    window.LabUtils.loadScriptOnce('js/archive.js?v=20261227v10')
       .then(show)
       .catch(() => alert('白書データの読み込みに失敗しました。'));
   },
@@ -288,6 +289,7 @@ window.LabApp = {
                   <div>
                     <strong>${m.name}</strong>
                     <span class="badge warn" style="margin-left:4px">自己評価 ${se.grade}</span>
+                    ${m.isElite ? '<span class="badge danger" style="margin-left:4px">🎖️本社期待(C厳禁)</span>' : ''}
                   </div>
                   <div class="eval-btns">
                     ${['S', 'A', 'B', 'C'].map(g => `
@@ -342,6 +344,25 @@ window.LabApp = {
           window.LabAudio.stamp();
           window.LabStorage.save(this.state);
           window.LabUI.renderAll(this.state);
+          if (this.state.gameOver && this.state.ending) {
+            window.LabStorage.recordEnding(this.state.ending.id);
+            if (window.LabOnline) {
+              window.LabOnline.trackEvent('ending_reached', {
+                ending_id: this.state.ending.id,
+                difficulty: this.state.difficulty || 'normal',
+                profit: this.state.profit,
+                score: window.LabEvents.computeScore(this.state)
+              });
+            }
+            window.LabUI.showEventModal(
+              '🚨 二期連続赤字・PI更迭通告',
+              `<div class="log-list">${msgs.map(msg => `<div class="log-item">${window.LabUtils.escapeHtml(msg)}</div>`).join('')}</div>`,
+              '<button id="btnGoFiredAAR" class="btn-danger btn-block">総決算・裏の実験ノート（AAR）へ</button>',
+              false
+            );
+            document.getElementById('btnGoFiredAAR').onclick = () => window.LabUI.showEndingAAR(this.state);
+            return;
+          }
           window.LabUI.showEventModal(
             '📋 査定面談リアクション ＆ 次期予算配賦',
             `<div class="log-list">${msgs.map(msg => `<div class="log-item">${window.LabUtils.escapeHtml(msg)}</div>`).join('')}</div>`,
@@ -372,7 +393,12 @@ window.LabApp = {
       : `🚨 【現行犯摘発】${m.name}の実験ノート不備・過大申告`;
     const issueList = [];
     if (inc.isOverclaim) issueList.push(`深刻な過大申告（申告 ${inc.claimedProgress}% に対し実態 ${inc.trueProgress}%）`);
+    if (inc.specFudgeCount > 0) {
+      const lbl = (inc.specFudgeLabels && inc.specFudgeLabels.length > 0) ? `（${inc.specFudgeLabels.join('・')}）` : '';
+      issueList.push(`顧客スペック${inc.specFudgeCount}項目の実測値を水増し報告していた${lbl}`);
+    }
     if (inc.isBlankNote) issueList.push('実験ノートが白紙に近い（特許証拠保全・研究不正リスク）');
+    if (issueList.length === 0) issueList.push('実験データと報告内容に重大な乖離が検出された');
 
     const bodyHtml = `
       <div class="inline-alert" style="background:var(--danger-soft);border-color:#fca5a5;color:#991b1b">
@@ -445,6 +471,7 @@ window.LabApp = {
             if (th) th.memberIds = th.memberIds.filter(id => id !== m.id);
             m.themeId = null;
           }
+          this.state.pendingRequests = (this.state.pendingRequests || []).filter(r => !(r.memberId === m.id && r.status === 'pending'));
           this.state.trust = Math.max(0, this.state.trust - 2);
           window.LabState.getActiveMembers(this.state).forEach(other => {
             if (other.hidden.scholar >= 62) {
@@ -467,6 +494,230 @@ window.LabApp = {
         window.LabUI.renderAll(this.state);
       };
     });
+  },
+
+  // 東京本社・上層部の横やりイベントモーダル（栄転引き抜き / 3タイプ役員視察 / 予算シーリング / 年度末押し付け）
+  openHqEventModal(ev) {
+    if (!ev) return;
+    if (ev.kind === 'hq_poach') {
+      const m = window.LabState.getMemberById(this.state, ev.memberId);
+      if (!m || m.resigned) return;
+      const bodyHtml = `
+        <div class="inline-alert" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a">
+          <strong>✈️ 東京本社・技術企画部からの栄転引き抜き辞令</strong><br/>
+          「室長、お宅で高い査定（S/A評価）を取り続けている <strong>${window.LabUtils.escapeHtml(m.name)}</strong> 君を、ぜひ東京本社の技術企画部へ栄転させたい！異論はないね？」
+        </div>
+        <p style="font-size:12.5px;margin:8px 0;color:var(--text-muted)">
+          ※能力の実態ではなく<strong>これまでの高い査定実績</strong>を見て本社が目を付けました。快く送り出せば円満栄転（退職者カウントなし・信頼+8・感謝予算+40万）。もし実は「口だけマン」なら、本社へババを押し付ける絶好のチャンスかも…？
+        </p>
+      `;
+      const actionsHtml = `
+        <button id="btnPoachSend" class="btn-primary btn-block">✈️ 快く東京本社へ送り出す（栄転異動・信頼+8 / 予算+40万）</button>
+        <button id="btnPoachKeep" class="btn-secondary btn-block">🛑 必死に慰留してラボへ残す（信頼-8 / 本人モチベ-12）</button>
+      `;
+      window.LabUI.showEventModal('✈️ 東京本社からの栄転引き抜き打診', bodyHtml, actionsHtml, false);
+      document.getElementById('btnPoachSend').onclick = () => {
+        m.resigned = true;
+        m.promoted = true;
+        if (m.themeId) {
+          const th = window.LabState.getThemeById(this.state, m.themeId);
+          if (th) th.memberIds = th.memberIds.filter(id => id !== m.id);
+          m.themeId = null;
+        }
+        this.state.pendingRequests = (this.state.pendingRequests || []).filter(r => !(r.memberId === m.id && r.status === 'pending'));
+        this.state.trust = Math.min(100, this.state.trust + 8);
+        this.state.budget += 40;
+        const isBaba = m.hidden.deskBound >= 65 || m.hidden.skill < 48;
+        window.LabState.addLog(this.state, `✈️ 【本社栄転】${m.name}を東京本社・技術企画部へ快く送り出した（信頼+8 / 感謝予算+40万）。`, 'good');
+        window.LabState.addAAR(
+          this.state,
+          `${m.name}が高査定を評価され東京本社・技術企画部へ栄転`,
+          isBaba
+            ? `裏では実験嫌い${m.hidden.deskBound}・地力${m.hidden.skill}の口だけマンだったが、高査定連発で東京本社へ見事にババを押し付けた！`
+            : `頼れる実力派（地力${m.hidden.skill}）をS/A査定し続けた結果、東京本社に引き抜かれてしまった`
+        );
+        window.LabAudio.stamp();
+        window.LabUI.hideEventModal();
+        window.LabStorage.save(this.state);
+        window.LabUI.renderAll(this.state);
+      };
+      document.getElementById('btnPoachKeep').onclick = () => {
+        m.motivation = Math.max(5, m.motivation - 12);
+        m.highEvalScore = 0;
+        this.state.trust = Math.max(0, this.state.trust - 8);
+        window.LabState.addLog(this.state, `🛑 【引き抜き慰留】${m.name}の本社栄転を「今期プロジェクト完了まで」と必死に止めた（信頼-8 / 本人モチベ-12）。`, 'warn');
+        window.LabAudio.alert();
+        window.LabUI.hideEventModal();
+        window.LabStorage.save(this.state);
+        window.LabUI.renderAll(this.state);
+      };
+      return;
+    }
+
+    if (ev.kind === 'exec_inspect') {
+      const infoMap = {
+        boardroom: {
+          title: '🏛️ 役員視察ツアー（会議室プレゼン重視型）',
+          desc: '東京本社から<strong>文系専務</strong>が視察に来訪！「会議室で30分プレゼンを聞かせてくれたまえ。資料の分かりやすさと会社規定の遵守ぶりを重視するよ」',
+          hint: '💡 ヒント：実験の中身より<strong>スライド力・口の上手さ・社会人力</strong>が見られます！'
+        },
+        lab_floor: {
+          title: '🏛️ 役員視察ツアー（現場ラボ・安全規律重視型）',
+          desc: '東京本社から<strong>製造・安全担当常務</strong>が視察に来訪！「会議室のスライドはいい。今すぐ実験室のドラフトと実験ノートを見せてくれ！」',
+          hint: '💡 ヒント：<strong>日頃から実験台に立っている真面目さ・安全規律</strong>が見られます（口だけマンは即バレ）！'
+        },
+        tech_deep: {
+          title: '🏛️ 役員視察ツアー（技術フェロー深掘り型）',
+          desc: '東京本社から<strong>博士号持ちの技術フェロー役員</strong>が視察に来訪！「読める資料は前提として、反応機構とデータの本質まで容赦なく質問させてもらうぞ」',
+          hint: '💡 ヒント：最低限の資料力（社会人力）を前提に、<strong>研究能力（地力）の高さ</strong>が試されます！'
+        }
+      };
+      const info = infoMap[ev.inspType] || infoMap.boardroom;
+      const active = window.LabState.getActiveMembers(this.state);
+      const bodyHtml = `
+        <div class="inline-alert" style="background:#fffbeb;border-color:#fcd34d;color:#92400e">
+          ${info.desc}
+        </div>
+        <p style="font-size:12px;margin:8px 0;color:var(--text-muted)">${info.hint}</p>
+        <p style="font-size:12.5px;font-weight:700;margin:6px 0">対応・発表者に指名する研究員を選んでください：</p>
+        <div class="card-stack">
+          ${active.map(m => `
+            <button class="btn-secondary btn-block" style="text-align:left" data-exec-pick="${m.id}">
+              <strong>${window.LabUtils.escapeHtml(m.name)}</strong>（${m.attrs.degree}/${m.attrs.faculty}/${m.attrs.role}）${m.isElite ? ' 🎖️本社期待枠' : ''}
+            </button>
+          `).join('')}
+        </div>
+      `;
+      window.LabUI.showEventModal(info.title, bodyHtml, '', false);
+      document.querySelectorAll('[data-exec-pick]').forEach(btn => {
+        btn.onclick = () => {
+          const res = window.LabEvents.resolveExecutiveInspection(this.state, ev.inspType, btn.dataset.execPick);
+          if (res.tone === 'good') window.LabAudio.success();
+          else window.LabAudio.alert();
+          window.LabStorage.save(this.state);
+          window.LabUI.renderAll(this.state);
+          window.LabUI.showEventModal(
+            `🏛️ 視察結果：${res.title}`,
+            `<p style="font-size:13px">${window.LabUtils.escapeHtml(res.text)}</p>`,
+            '<button class="btn-primary btn-block" data-close="eventModal">確認</button>',
+            true
+          );
+        };
+      });
+      return;
+    }
+
+    if (ev.kind === 'budget_ceiling') {
+      const amt = ev.amount || 45;
+      const half = Math.round(amt / 2);
+      const bodyHtml = `
+        <div class="inline-alert" style="background:var(--danger-soft);border-color:#fca5a5;color:#991b1b">
+          <strong>💸 東京本社経理部からの「期中一律予算シーリング」通達</strong><br/>
+          「他事業部の業績悪化に伴い、全社一律で研究予算を緊急回収します。お宅のグループから <strong>${amt}万円</strong> を今すぐ返納してください！」
+        </div>
+        <p style="font-size:12.5px;margin:8px 0;color:var(--text-muted)">赤字転落が危うい場合は、予定タブの「✂️ 倹約令」発令も検討してください。</p>
+      `;
+      const actionsHtml = `
+        <button id="btnCeilAccept" class="btn-danger btn-block">💸 潔く ${amt}万円 を返納する（信頼 +4）</button>
+        <button id="btnCeilResist" class="btn-secondary btn-block">🛡️ 現場死守を訴えて ${half}万円 に値切る（信頼 -6）</button>
+      `;
+      window.LabUI.showEventModal('💸 期中予算シーリング（緊急没収）', bodyHtml, actionsHtml, false);
+      document.getElementById('btnCeilAccept').onclick = () => {
+        this.state.budget -= amt;
+        this.state.trust = Math.min(100, this.state.trust + 4);
+        window.LabState.addLog(this.state, `💸 【期中予算シーリング】本社経理へ ${amt}万円 を緊急返納した（信頼 +4）。`, 'warn');
+        window.LabAudio.alert();
+        window.LabUI.hideEventModal();
+        window.LabStorage.save(this.state);
+        window.LabUI.renderAll(this.state);
+      };
+      document.getElementById('btnCeilResist').onclick = () => {
+        this.state.budget -= half;
+        this.state.trust = Math.max(0, this.state.trust - 6);
+        window.LabState.addLog(this.state, `🛡️ 【シーリング抵抗】本社経理へ必死に掛け合い返納額を ${half}万円 に抑えた（信頼 -6）。`, 'warn');
+        window.LabAudio.click();
+        window.LabUI.hideEventModal();
+        window.LabStorage.save(this.state);
+        window.LabUI.renderAll(this.state);
+      };
+      return;
+    }
+
+    if (ev.kind === 'budget_dump') {
+      const amt = ev.amount || 45;
+      const bodyHtml = `
+        <div class="inline-alert" style="background:#f0fdf4;border-color:#86efac;color:#166534">
+          <strong>💰 年度末の「謎の余剰予算押し付け」通達</strong><br/>
+          「東京本社で他部署の予算が余ってしまってね！3月末までに使い切ってくれるなら <strong>+${amt}万円</strong> をそちらへ回すよ！（※ただし3月末で残高リセット対象＆使途報告書必須）」
+        </div>
+      `;
+      const actionsHtml = `
+        <button id="btnDumpTake" class="btn-primary btn-block">💰 ありがたく +${amt}万円 を受け取る（全員モチベ +5 / 年度末消化に注意）</button>
+        <button id="btnDumpDecline" class="btn-secondary btn-block">🙅 無駄遣いはしないと辞退する（信頼 +5 / 浪費癖モチベ -6）</button>
+      `;
+      window.LabUI.showEventModal('💰 年度末の謎の予算押し付け', bodyHtml, actionsHtml, false);
+      document.getElementById('btnDumpTake').onclick = () => {
+        this.state.budget += amt;
+        window.LabState.getActiveMembers(this.state).forEach(m => { m.motivation = Math.min(100, m.motivation + 5); });
+        window.LabState.addLog(this.state, `💰 【年度末予算押し付け】本社から +${amt}万円 の年度末特別枠を受領（全員モチベ+5）。`, 'good');
+        window.LabAudio.success();
+        window.LabUI.hideEventModal();
+        window.LabStorage.save(this.state);
+        window.LabUI.renderAll(this.state);
+      };
+      document.getElementById('btnDumpDecline').onclick = () => {
+        this.state.trust = Math.min(100, this.state.trust + 5);
+        window.LabState.getActiveMembers(this.state).forEach(m => {
+          if (m.hidden.spender >= 60) m.motivation = Math.max(5, m.motivation - 6);
+        });
+        window.LabState.addLog(this.state, `🙅 【余剰予算辞退】「必要な分だけで十分」と年度末押し付けを辞退し経理から感心された（信頼 +5）。`, 'info');
+        window.LabAudio.click();
+        window.LabUI.hideEventModal();
+        window.LabStorage.save(this.state);
+        window.LabUI.renderAll(this.state);
+      };
+    }
+  },
+
+  // DR成功直後の「役員肝いり案件」強制ねじ込みモーダル
+  openExecPetModal(memberIds) {
+    const usedIds = new Set(this.state.themes.map(t => t.reqId));
+    const pool = (window.LAB_DATA.EXECUTIVE_PET_REQUESTS || []).filter(r => !usedIds.has(r.id));
+    if (pool.length === 0) return;
+    const req = pool[Math.floor(Math.random() * pool.length)];
+    const members = (memberIds || []).map(id => window.LabState.getMemberById(this.state, id)).filter(m => m && !m.resigned);
+    if (members.length === 0) return;
+    const names = members.map(m => m.name).join('＆');
+    const fieldMatch = members.some(m => m.attrs.field === req.reqField);
+    const bodyHtml = `
+      <div class="inline-alert" style="background:#fffbeb;border-color:#fcd34d;color:#92400e">
+        <strong>👑 東京本社役員からの直電（鶴の一声）</strong><br/>
+        「おお、素晴らしい事業化だ！成功させた <strong>${window.LabUtils.escapeHtml(names)}</strong> たちに、ぜひ私が注目している『<strong>${window.LabUtils.escapeHtml(req.title)}</strong>』をやらせたまえ！」
+      </div>
+      <p style="font-size:12.5px;margin:8px 0">${window.LabUtils.escapeHtml(req.mustDesc)}</p>
+      <div class="slot-sub">要求専門：${req.reqField} / ${req.reqRole}（担当メンバーとの専門一致：<strong>${fieldMatch ? '◎ 一致' : '⚠️ 専門外！'}</strong>）／見込み ${req.potentialProfit}億円</div>
+      <p style="font-size:11.5px;color:var(--text-muted);margin-top:6px">※引き受けると特別研究費 +30万・信頼 +6 ですが、途中撤退ペナルティが非常に重く（信頼-12）、スペックも難関になりやすいです。</p>
+    `;
+    const actionsHtml = `
+      <button id="btnExecPetAccept" class="btn-primary btn-block">👑 承知しました！（${window.LabUtils.escapeHtml(names)}を即着工 / 信頼+6・予算+30万）</button>
+      <button id="btnExecPetReject" class="btn-danger btn-block">🙅 丁重にお断りする（信頼 -10 / メンバーの自由を守る）</button>
+    `;
+    window.LabUI.showEventModal('👑 役員の思いつき「肝いり案件」ねじ込み', bodyHtml, actionsHtml, false);
+    document.getElementById('btnExecPetAccept').onclick = () => {
+      window.LabEvents.startExecutivePetTheme(this.state, req, members.map(m => m.id));
+      window.LabAudio.stamp();
+      window.LabUI.hideEventModal();
+      window.LabStorage.save(this.state);
+      window.LabUI.renderAll(this.state);
+    };
+    document.getElementById('btnExecPetReject').onclick = () => {
+      this.state.trust = Math.max(0, this.state.trust - 10);
+      window.LabState.addLog(this.state, `🙅 【役員肝いり案件を辞退】『${req.title}』の強制アサインを丁重に断り、東京本社役員の機嫌を損ねた（信頼 -10）。`, 'warn');
+      window.LabAudio.alert();
+      window.LabUI.hideEventModal();
+      window.LabStorage.save(this.state);
+      window.LabUI.renderAll(this.state);
+    };
   },
 
   // 事業部無茶振りモーダルを開く
@@ -533,7 +784,7 @@ window.LabApp = {
         <span>ここまでの累計利益: <strong>${this.state.profit.toFixed(1)}億円</strong></span>
         <span>DR: <strong>${this.state.drCount || 0}回</strong></span>
         <span>特許: <strong>${this.state.patents || 0}件</strong></span>
-        <span>学会/論文: <strong>${this.state.pubsCount || 0}件</strong></span>
+        <span>対外発表: <strong>${this.state.pubsCount || 0}pt</strong></span>
       </div>
     `;
     window.LabUI.showEventModal(
@@ -693,9 +944,9 @@ window.LabApp = {
         if (res.gameOver) {
           const isHard = this.state.difficulty === 'hard';
           if (this.state.ending) {
-            // 全7種を図鑑へ登録（dissolved含む）。クリア認定・白書解放・マルチバース記録はdissolved除外
+            // 全8種を図鑑へ登録（失敗エンド含む）。クリア認定・白書解放・マルチバース記録は失敗エンド除外
             window.LabStorage.recordEnding(this.state.ending.id);
-            if (this.state.ending.id !== 'dissolved') {
+            if (this.state.ending.id !== 'dissolved' && this.state.ending.id !== 'budget_fired') {
               window.LabStorage.recordClear(this.state.ending.id, isHard);
             }
           }
@@ -711,7 +962,8 @@ window.LabApp = {
         } else if (this.state.turn === 10) {
           // 1年目の年末（12月終了→2年1月）：高校生の息子と古典の宿題で和歌を読む
           this.openYearEndSonModal(() => {
-            if (res.bizDemand) this.openBizDemandModal(res.bizDemand);
+            if (res.hqEvent) this.openHqEventModal(res.hqEvent);
+            else if (res.bizDemand) this.openBizDemandModal(res.bizDemand);
           });
         } else if (this.state.turn === 13 || this.state.turn === 25) {
           // 年度末（1年3月・2年3月終了時）は叔父インターミッションを挟んでから半期査定へ！
@@ -720,6 +972,8 @@ window.LabApp = {
           });
         } else if (res.triggerEval) {
           this.openSemiannualEvalModal();
+        } else if (res.hqEvent) {
+          this.openHqEventModal(res.hqEvent);
         } else if (res.bizDemand) {
           this.openBizDemandModal(res.bizDemand);
         }
@@ -885,6 +1139,21 @@ window.LabApp = {
         return;
       }
 
+      // 研究室への「倹約令」トグル
+      if (t.dataset.toggleAusterity) {
+        this.state.austerityMode = !this.state.austerityMode;
+        if (this.state.austerityMode) {
+          window.LabAudio.alert();
+          window.LabState.addLog(this.state, '✂️ 【倹約令発令】研究室全体へ徹底的な経費節減を命じた（消耗品・旅費-35% / 進捗・物性-15%・士気低下）。', 'warn');
+        } else {
+          window.LabAudio.click();
+          window.LabState.addLog(this.state, '✅ 【倹約令解除】予算統制を解除し、通常通りの試薬発注・実験体制へ戻した。', 'info');
+        }
+        window.LabStorage.save(this.state);
+        window.LabUI.renderAll(this.state);
+        return;
+      }
+
       // アクションパレット選択
       if (t.dataset.pickAction) {
         const kind = t.dataset.pickAction;
@@ -1019,9 +1288,15 @@ window.LabApp = {
         if (th && free.length > 0) {
           const lead = window.LabState.getMemberById(this.state, th.memberIds[0]);
           const bodyHtml = free.map(m => {
+            if (m.isElite) {
+              return `<button class="btn-secondary btn-block" style="margin-bottom:6px;text-align:left;opacity:0.55" disabled>
+                <strong>${window.LabUtils.escapeHtml(m.name)}</strong>（${m.attrs.degree}/${m.attrs.faculty}/${m.attrs.role}） <span class="badge danger">🎖️本社期待枠</span><br/>
+                <span style="font-size:11px;color:#b91c1c">※薩長肥系名門の本社推薦枠のためサブ配置不可（必ず新規テーマのリーダーへ）</span>
+              </button>`;
+            }
             const c = window.LabPersonnel.calcPairCompatibility(lead, m);
             return `<button class="btn-secondary btn-block" style="margin-bottom:6px;text-align:left" data-confirm-pair="${th.id}|${m.id}">
-              <strong>${m.name}</strong>（${m.attrs.degree}/${m.attrs.faculty}/${m.attrs.role}）<br/>
+              <strong>${window.LabUtils.escapeHtml(m.name)}</strong>（${m.attrs.degree}/${m.attrs.faculty}/${m.attrs.role}）<br/>
               <span style="font-size:11px;color:var(--text-muted)">相性: ${c.label}（${c.notes.join(' / ')}）</span>
             </button>`;
           }).join('');
@@ -1049,7 +1324,8 @@ window.LabApp = {
       if (t.dataset.dropTheme) {
         const th = window.LabState.getThemeById(this.state, t.dataset.dropTheme);
         if (th && th.status === 'active') {
-          if (!confirm(`『${th.title}』を自主撤退（損切り）しますか？\n（事業部信頼 -3 / 担当モチベ -8）`)) return;
+          const penText = th.isExecutivePet ? '👑役員肝いり案件のため事業部信頼 -12 / 担当モチベ -8' : '事業部信頼 -3 / 担当モチベ -8';
+          if (!confirm(`『${th.title}』を自主撤退（損切り）しますか？\n（${penText}）`)) return;
           window.LabEvents.dropTheme(this.state, th);
           window.LabAudio.alert();
           window.LabStorage.save(this.state);
@@ -1087,22 +1363,37 @@ window.LabApp = {
         return;
       }
 
-      // 事業化レビュー（スケールアップ判定）
+      // 事業化レビュー（スケールアップ＆顧客採用判定）
       if (t.dataset.launchTheme) {
         const th = window.LabState.getThemeById(this.state, t.dataset.launchTheme);
         if (th) {
+          const savedMemberIds = th.memberIds.slice();
           const res = window.LabEvents.evaluateScaleUp(this.state, th);
           if (res) {
-            if (res.outcome === 'success' || res.outcome === 'miracle') window.LabAudio.success();
+            const isWin = (res.outcome === 'success' || res.outcome === 'miracle');
+            if (isWin) window.LabAudio.success();
             else window.LabAudio.alert();
             window.LabStorage.save(this.state);
             window.LabUI.renderAll(this.state);
-            window.LabUI.showEventModal(
-              `🏭 事業部レビュー結果：${res.title}`,
-              `<p style="font-size:13px">${window.LabUtils.escapeHtml(res.detail)}</p>`,
-              '<button class="btn-primary btn-block" data-close="eventModal">確認</button>',
-              true
-            );
+            const triggerExecPet = isWin && !th.isExecutivePet && Math.random() < 0.55;
+            const usedExecIds = new Set(this.state.themes.map(x => x.reqId));
+            const hasExecPool = (window.LAB_DATA.EXECUTIVE_PET_REQUESTS || []).some(r => !usedExecIds.has(r.id));
+            if (triggerExecPet && hasExecPool) {
+              window.LabUI.showEventModal(
+                `🏭 事業部レビュー結果：${res.title}`,
+                `<p style="font-size:13px">${window.LabUtils.escapeHtml(res.detail)}</p>`,
+                '<button id="btnAfterDrExecPet" class="btn-primary btn-block">確認（…おや、東京本社役員から直電が！）</button>',
+                false
+              );
+              document.getElementById('btnAfterDrExecPet').onclick = () => this.openExecPetModal(savedMemberIds);
+            } else {
+              window.LabUI.showEventModal(
+                `🏭 事業部レビュー結果：${res.title}`,
+                `<p style="font-size:13px">${window.LabUtils.escapeHtml(res.detail)}</p>`,
+                '<button class="btn-primary btn-block" data-close="eventModal">確認</button>',
+                true
+              );
+            }
           }
         }
       }

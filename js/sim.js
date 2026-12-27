@@ -21,10 +21,10 @@ window.LabSim = {
         else if (r > 0.62) pubTier = 'domestic';
 
         const tierMap = {
-          internal:      { label: '社内報告書(上司確認)', cost: 0,  risk: 1 },
-          domestic:      { label: '国内学会(査読なし)',   cost: 5,  risk: 2 },
-          international: { label: '国際会議(査読あり)',   cost: 18, risk: 3 },
-          paper:         { label: '論文投稿(査読あり)',   cost: 12, risk: 4 }
+          internal:      { label: '社内報告書(上司確認)', cost: 0,  risk: 1, pts: 0 },
+          domestic:      { label: '国内学会(査読なし)',   cost: 5,  risk: 2, pts: 1 },
+          international: { label: '国際会議(査読あり)',   cost: 18, risk: 3, pts: 2 },
+          paper:         { label: '論文投稿(査読あり)',   cost: 12, risk: 4, pts: 3 }
         };
         const tInfo = tierMap[pubTier];
 
@@ -92,6 +92,7 @@ window.LabSim = {
           kind: 'publication',
           kindLabel: tInfo.label,
           pubTier,
+          pubPoints: tInfo.pts,
           riskLevel: tInfo.risk,
           title: `『${th.title.slice(0, 14)}…』予稿・投稿申請`,
           amount: tInfo.cost,
@@ -130,8 +131,9 @@ window.LabSim = {
         return;
       }
 
-      // 2. 浪費癖：高額な分析外注・特注試薬の購買申請（半期300万規模のラボで1人が20〜45万を要求）
-      if (h.spender >= 62 && Math.random() < 0.55) {
+      // 2. 浪費癖：高額な分析外注・特注試薬の購買申請（半期300万規模のラボで1人が20〜45万を要求 ※倹約令中は発生率大幅低下）
+      const spenderProb = state.austerityMode ? 0.22 : 0.55;
+      if (h.spender >= 62 && Math.random() < spenderProb) {
         const amt = 20 + Math.floor(Math.random() * 26); // 20〜45万円
         const item = ['外部TEM/XPS詳細解析パック', '特注高純度モノマー 100g', '海外ベンチャー製レア触媒試薬', '放射光施設ビームタイム利用費'][Math.floor(Math.random() * 4)];
         reqs.push({
@@ -185,6 +187,8 @@ window.LabSim = {
     const skippedMeeting = state.schedule.some(s => s.skipped);
 
     // 決裁トレイの処理（未処理は自動保留＝却下扱い）
+    let approvalSpend = 0;
+    let piTroubleSpend = 0;
     const approvedEscapeMemberIds = new Set();
     const blockedEscapeMemberIds = new Set();
     (state.pendingRequests || []).forEach(req => {
@@ -192,6 +196,7 @@ window.LabSim = {
       if (!m || m.resigned) return;
       if (req.status === 'approved') {
         state.budget -= req.amount;
+        approvalSpend += req.amount;
         m.stats.totalSpend += req.amount;
         if (m.periodStats) m.periodStats.spend += req.amount;
         m.motivation = Math.min(100, m.motivation + 5);
@@ -202,26 +207,26 @@ window.LabSim = {
             const rewriteNote = req.piRewritten ? '（PI徹夜改稿の賜物だが本人は自分の手柄だと思っている）' : '';
             if (req.pubTier === 'paper') {
               state.papers += 1;
-              state.pubsCount = (state.pubsCount || 0) + 1;
+              state.pubsCount = (state.pubsCount || 0) + 3;
               if (m.periodStats) m.periodStats.papers += 1;
               m.stats.totalPapers = (m.stats.totalPapers || 0) + 1;
-              state.trust = Math.min(100, state.trust + 6);
-              results.push(`📄 【論文採択】${m.name}の査読付き論文が正式アクセプト！（事業部信頼 +6）${rewriteNote}`);
+              state.trust = Math.min(100, state.trust + 8);
+              results.push(`📄 【査読論文採択】${m.name}の査読付き論文が正式アクセプト！（対外発表 +3pt / 事業部信頼 +8）${rewriteNote}`);
             } else if (req.pubTier === 'international') {
-              state.pubsCount = (state.pubsCount || 0) + 1;
-              if (m.periodStats) m.periodStats.conferences += 1;
+              state.pubsCount = (state.pubsCount || 0) + 2;
+              if (m.periodStats) m.periodStats.conferences += 2;
               m.stats.totalConferences = (m.stats.totalConferences || 0) + 1;
-              state.trust = Math.min(100, state.trust + 4);
-              results.push(`🌐 【国際会議採択】${m.name}の査読付き国際会議発表が好評を博した！（信頼 +4）${rewriteNote}`);
+              state.trust = Math.min(100, state.trust + 5);
+              results.push(`🌐 【国際会議採択】${m.name}の査読付き国際会議発表が好評を博した！（対外発表 +2pt / 信頼 +5）${rewriteNote}`);
             } else if (req.pubTier === 'domestic') {
               state.pubsCount = (state.pubsCount || 0) + 1;
               if (m.periodStats) m.periodStats.conferences += 1;
               m.stats.totalConferences = (m.stats.totalConferences || 0) + 1;
               state.trust = Math.min(100, state.trust + 2);
-              results.push(`🎤 【国内学会発表】${m.name}が国内学会で無難に発表を完遂した。${rewriteNote}`);
+              results.push(`🎤 【国内学会発表】${m.name}が国内学会で無難に発表を完遂した（対外発表 +1pt / 信頼 +2）。${rewriteNote}`);
             } else {
               state.trust = Math.min(100, state.trust + 1);
-              results.push(`📝 【社内報告書】${m.name}の社内技術報告が受理された。${rewriteNote}`);
+              results.push(`📝 【社内報告書】${m.name}の社内技術報告が受理された（社内業務・信頼 +1 / KPI対象外）。${rewriteNote}`);
             }
           } else {
             // 捏造・データ不備・知財漏洩のまま通してしまった！
@@ -229,6 +234,7 @@ window.LabSim = {
               // 査読誌へのガチ捏造発覚：論文撤回・懲戒解雇・学位取消調査・出身大学採用ルート凍結！
               state.trust = Math.max(0, state.trust - 40);
               state.budget -= 100;
+              piTroubleSpend += 100;
               state.recruitFrozen = true;
               m.resigned = true;
               m.dismissed = true;
@@ -259,10 +265,11 @@ window.LabSim = {
             } else if (req.pubTier === 'paper') {
               state.trust = Math.max(0, state.trust - 22);
               state.budget -= 40;
+              piTroubleSpend += 40;
               results.push(`🚨 【論文リジェクト＆知財問題】${m.name}の査読論文で「${req.fraudReason}」が発覚し重大な指導を受けた（信頼 -22 / 対応費 -40万）。`);
             } else if (req.pubTier === 'international') {
               state.trust = Math.max(0, state.trust - (req.isHardFraud ? 28 : 16));
-              if (req.isHardFraud) state.budget -= 40;
+              if (req.isHardFraud) { state.budget -= 40; piTroubleSpend += 40; }
               results.push(`🚨 【国際会議リジェクト＆不正疑惑】${m.name}の原稿で「${req.fraudReason}」を査読者に見抜かれ本社から事情聴取！（信頼 -${req.isHardFraud ? 28 : 16}）`);
               window.LabState.addAAR(
                 state,
@@ -345,14 +352,18 @@ window.LabSim = {
           const isOverclaim = Boolean(theme && gap >= 15);
           const isBlankNote = Boolean(theme && m.hidden.deskBound >= 68 && m.stats.totalMonthsNoBench > 0 && !(m.watchMonths > 0));
           let specFudgeCount = 0;
+          const specFudgeLabels = [];
           if (theme && Array.isArray(theme.specs)) {
             theme.specs.forEach(sp => {
-              if ((sp.claimed - sp.current) >= 10) specFudgeCount += 1;
+              if ((sp.claimed - sp.current) >= 10) {
+                specFudgeCount += 1;
+                specFudgeLabels.push(sp.label);
+              }
               sp.claimed = Math.round(sp.current);
             });
           }
           if (isOverclaim) detail += ' ⚠️深刻な過大申告を検出！';
-          else if (specFudgeCount > 0) detail += ` ⚠️顧客スペック${specFudgeCount}項目でデータ水増しを検出！`;
+          else if (specFudgeCount > 0) detail += ` ⚠️顧客スペック${specFudgeCount}項目(${specFudgeLabels.join('・')})でデータ水増しを検出！`;
           else if (isBlankNote) detail += ' ⚠️実験ノートが白紙に近い…';
 
           m.lastInspection = { month: state.turn, escaped: false, trueProgress: trueP, summary: detail };
@@ -365,6 +376,8 @@ window.LabSim = {
               claimedProgress: claimP,
               isOverclaim,
               isBlankNote,
+              specFudgeCount,
+              specFudgeLabels,
               priorCount: m.stats.totalCaughtCount || 0
             });
           }
@@ -519,7 +532,7 @@ window.LabSim = {
       }
     });
 
-    return { results, caughtIncidents };
+    return { results, caughtIncidents, approvalSpend, piTroubleSpend };
   },
 
   // 1ヶ月分のシミュレーションを実行
@@ -528,6 +541,9 @@ window.LabSim = {
     const piRes = this.executePIActions(state);
     const actionResults = piRes.results;
     const caughtIncidents = piRes.caughtIncidents;
+    const approvalSpend = piRes.approvalSpend || 0;
+    let benchSpend = 0;
+    let troubleSpend = piRes.piTroubleSpend || 0;
     actionResults.forEach(r => window.LabState.addLog(state, r, r.includes('🏃') || r.includes('⚠️') ? 'warn' : 'info'));
 
     const activeMembers = window.LabState.getActiveMembers(state);
@@ -549,7 +565,9 @@ window.LabSim = {
           suspiciousFlags: []
         };
       });
-      state.budget -= activeMembers.length * 4;
+      const standdownCost = activeMembers.length * 4;
+      state.budget -= standdownCost;
+      benchSpend += standdownCost;
       window.LabState.addLog(state, '🦺 【安全活動月間終了】1ヶ月間の全実験停止・安全総点検を完了し、来月から実験再開の許可が降りた。', 'warn');
       state.safetyStanddown = false;
     }
@@ -578,28 +596,31 @@ window.LabSim = {
         const didBenchWork = Math.random() * 100 > (effDesk * 0.85 - (m.motivation > 75 ? 10 : 0));
         if (!didBenchWork) m.stats.totalMonthsNoBench += 1;
 
-        // 経費内訳（月額基本消耗品：試薬・分析・旅費 ※工学部の絨毯爆撃は試薬消費が重い／戦時中は輸入試薬高騰）
+        // 経費内訳（月額基本消耗品：試薬・分析・旅費 ※工学部の絨毯爆撃は試薬消費が重い／戦時中は輸入試薬高騰／倹約令で35%圧縮）
         const warCostMult = (state.warPhase === 1 || state.warPhase === 2) ? 1.15 : 1.0;
-        let reagentCost = didBenchWork ? Math.round(bCfg.cost * (0.45 + (m.attrs.faculty === '工学部' ? 0.35 : 0)) * warCostMult) : Math.round(Math.random() * 2);
-        let outsourceCost = Math.round(bCfg.cost * (0.15 + (h.spender / 220)));
-        let travelCost = Math.round((h.deskBound / 25) + (h.scholar / 35));
+        const austCostMult = state.austerityMode ? 0.65 : 1.0;
+        let reagentCost = didBenchWork ? Math.round(bCfg.cost * (0.45 + (m.attrs.faculty === '工学部' ? 0.35 : 0)) * warCostMult * austCostMult) : Math.round(Math.random() * 2);
+        let outsourceCost = Math.round(bCfg.cost * (0.15 + (h.spender / 220)) * austCostMult);
+        let travelCost = Math.round(((h.deskBound / 25) + (h.scholar / 35)) * austCostMult);
         const totalCost = reagentCost + outsourceCost + travelCost;
         state.budget -= totalCost;
+        benchSpend += totalCost;
         m.stats.totalSpend += totalCost;
         if (!m.periodStats) m.periodStats = { spend: 0, papers: 0, conferences: 0, drCount: 0, drPassCount: 0, ruleViolations: 0 };
         m.periodStats.spend += totalCost;
 
-        // 真の進捗寄与
+        // 真の進捗寄与（倹約令中は試薬節約・使い回しで進捗-15%＆士気低下）
         const fieldBonus = m.attrs.field === theme.reqField ? 1.15 : 0.92;
         const motivFactor = 0.55 + (m.motivation / 160);
+        const austProgMult = state.austerityMode ? 0.85 : 1.0;
         const rawGain = didBenchWork
-          ? (4.5 + h.skill * 0.14) * bCfg.mult * fieldBonus * motivFactor
+          ? (4.5 + h.skill * 0.14) * bCfg.mult * fieldBonus * motivFactor * austProgMult
           : (0.8 + h.skill * 0.02);
         monthProgressGain += rawGain;
 
         // 4項目顧客スペックの月次成長（専門性・学位・性格がそのまま反映）
         if (didBenchWork) {
-          specDelta.prop += (4.8 + h.skill * 0.085) * bCfg.mult * (m.attrs.faculty === '理学部' ? 1.25 : 0.94) * (m.attrs.role === '合成系' ? 1.12 : 1.0) * fieldBonus * motivFactor;
+          specDelta.prop += (4.8 + h.skill * 0.085) * bCfg.mult * (m.attrs.faculty === '理学部' ? 1.25 : 0.94) * (m.attrs.role === '合成系' ? 1.12 : 1.0) * fieldBonus * motivFactor * austProgMult;
           const facFactor = 0.85 + (state.factoryRel / 250);
           let procGain = (4.2 + h.skill * 0.06) * bCfg.mult * (m.attrs.faculty === '工学部' ? 1.35 : 0.84) * facFactor * motivFactor;
           if (h.scholar >= 68) procGain -= 1.8; // 学者肌は特殊条件に走って加工性が伸びない
@@ -607,14 +628,19 @@ window.LabSim = {
 
           let costGain = (4.4 + (100 - h.spender) * 0.05) * (m.attrs.degree === '社会人博士' ? 1.25 : 1.0) * (theme.budgetLevel === 'high' ? 0.88 : 1.06) * motivFactor;
           if (h.scholar >= 68 || h.spender >= 70) costGain -= 3.8; // 貴金属触媒や高純度試薬でコスト悪化！
+          if (state.austerityMode) costGain += 1.2; // 倹約令で安価代替試薬を強制採用
           specDelta.cost += costGain;
 
-          specDelta.dur += (4.5 + h.skill * 0.06) * bCfg.mult * (m.attrs.role === '物性・分析系' ? 1.28 : 0.92) * (m.attrs.faculty === '工学部' ? 1.14 : 1.0) * ((underWatch || h.deskBound < 55) ? 1.08 : 0.85) * motivFactor;
+          specDelta.dur += (4.5 + h.skill * 0.06) * bCfg.mult * (m.attrs.role === '物性・分析系' ? 1.28 : 0.92) * (m.attrs.faculty === '工学部' ? 1.14 : 1.0) * ((underWatch || h.deskBound < 55) ? 1.08 : 0.85) * motivFactor * austProgMult;
         } else {
           specDelta.prop += 0.6;
           specDelta.proc += 0.4;
           specDelta.cost += 0.5;
           specDelta.dur += 0.4;
+        }
+        if (state.austerityMode) {
+          const austDrop = (h.spender >= 62 || m.attrs.faculty === '工学部') ? 7 : 4;
+          m.motivation = Math.max(5, m.motivation - austDrop);
         }
         if (!underWatch && h.vanity >= 65) hasBluffer = true;
 
@@ -637,6 +663,7 @@ window.LabSim = {
             state.lastAccidentTurn = state.turn;
             state.trust = Math.max(0, state.trust - 10);
             state.budget -= 25;
+            troubleSpend += 25;
             m.stats.totalRuleViolations = (m.stats.totalRuleViolations || 0) + 2;
             if (m.periodStats) {
               m.periodStats.ruleViolations = (m.periodStats.ruleViolations || 0) + 2;
@@ -666,6 +693,7 @@ window.LabSim = {
           const troubleType = Math.floor(Math.random() * 3);
           if (troubleType === 0) {
             state.budget -= 24;
+            troubleSpend += 24;
             m.stats.totalSpend += 24;
             if (m.periodStats) m.periodStats.spend += 24;
             state.pendingTroubleLocks.push({
@@ -681,6 +709,7 @@ window.LabSim = {
             );
           } else if (troubleType === 1) {
             state.budget -= 9;
+            troubleSpend += 9;
             state.pendingTroubleLocks.push({
               title: '総務・経理対応（無断出張・領収書なし）',
               sub: `${m.name}が出張申請なしで勝手に遠方出張し精算不可`,
@@ -852,6 +881,7 @@ window.LabSim = {
     // テーマ未割当メンバーの基本維持費＆月報（労災停止中の二重課金を防止）
     if (!isStanddown) activeMembers.filter(m => !m.themeId).forEach(m => {
       state.budget -= 3;
+      benchSpend += 3;
       m.lastReport = {
         month: state.turn,
         claimedProgress: 0,
@@ -863,6 +893,26 @@ window.LabSim = {
         suspiciousFlags: []
       };
     });
+
+    // 倹約令発動中ログ
+    if (state.austerityMode && !isStanddown) {
+      window.LabState.addLog(
+        state,
+        '✂️ 【倹約令発動中】消耗品・外注・旅費を約35%圧縮したが、現場からは「試薬も買えない」と不満が漏れている（進捗・物性-15% / 士気低下）。',
+        'warn'
+      );
+    }
+
+    // 今月の支出内訳サマリーをログへ記録（決裁額と月額消耗品・トラブル費の内訳を可視化）
+    const totalMonthSpend = approvalSpend + benchSpend + troubleSpend;
+    if (totalMonthSpend > 0) {
+      const trPart = troubleSpend > 0 ? ` ＋ トラブル対応 ${troubleSpend}万` : '';
+      window.LabState.addLog(
+        state,
+        `🧾 【今月の支出内訳】合計 -${totalMonthSpend}万円（決裁承認 ${approvalSpend}万 ＋ 実験消耗品・旅費 ${benchSpend}万${trPart}）`,
+        'info'
+      );
+    }
 
     // 予算赤字ペナルティ
     if (state.budget < 0) {
@@ -910,9 +960,16 @@ window.LabSim = {
         window.LabState.addLog(state, '🚫 【採用見送り】過去の研究不正スキャンダルにより大学推薦ルートが凍結されており、今期の新規配属はゼロとなった。', 'danger');
       } else {
         const usedNames = new Set(state.members.map(m => m.name));
-        recruited = window.LabPersonnel.createMember(state.nextMemberSeq++, usedNames, 'random', state.turn);
+        // 13ターン目（2年4月）は東京本社期待枠（薩長肥系名門・サブ不可/C評価厳禁）を配属！
+        const hasElite = state.members.some(m => m.isElite);
+        const recruitType = (!hasElite && (state.turn === 13 || (state.turn === 19 && Math.random() < 0.7))) ? 'elite' : 'random';
+        recruited = window.LabPersonnel.createMember(state.nextMemberSeq++, usedNames, recruitType, state.turn);
         state.members.push(recruited);
-        window.LabState.addLog(state, `👤 【新配属】${recruited.name}（${recruited.attrs.univ}/${recruited.attrs.degree}/${recruited.attrs.faculty}/${recruited.attrs.role}）が研究室に着任しました！`, 'good');
+        if (recruited.isElite) {
+          window.LabState.addLog(state, `🎖️ 【本社期待枠・新配属】薩長肥系名門の役員推薦枠として ${recruited.name}（${recruited.attrs.univ}/${recruited.attrs.degree}/${recruited.attrs.faculty}/${recruited.attrs.role}）が着任！（※サブ配置不可・リーダー必須／C評価で本社人事の横やり注意）`, 'warn');
+        } else {
+          window.LabState.addLog(state, `👤 【新配属】${recruited.name}（${recruited.attrs.univ}/${recruited.attrs.degree}/${recruited.attrs.faculty}/${recruited.attrs.role}）が研究室に着任しました！`, 'good');
+        }
       }
     }
 
@@ -962,7 +1019,7 @@ window.LabSim = {
     if (state.trust <= 0 || state.turn > C.TOTAL_MONTHS) {
       state.gameOver = true;
       state.ending = window.LabEvents.resolveEnding(state);
-      return { gameOver: true, recruited, triggerEval: false, bizDemand: null, caughtIncidents: [], warNotice: null, accidentEvent: null };
+      return { gameOver: true, recruited, triggerEval: false, bizDemand: null, hqEvent: null, caughtIncidents: [], warNotice: null, accidentEvent: null };
     }
 
     // 次月のスケジュール＆購買/出張申請トレイを生成
@@ -972,15 +1029,52 @@ window.LabSim = {
     // 半期査定（9月・3月の終了後＝ターン7, 13, 19, 25, 31）
     const triggerEval = (state.turn > 1 && (state.turn - 1) % 6 === 0);
 
-    // 事業部無茶振りイベント（7ターン目以降・難易度に応じた確率）
+    // 東京本社・上層部の横やりイベント（栄転引き抜き / 3タイプ役員視察 / 期中予算シーリング / 年度末予算押し付け）
+    let hqEvent = null;
+    if (!triggerEval && !warNotice && !accidentEvent && state.turn >= 8) {
+      const activeNow = window.LabState.getActiveMembers(state);
+      const calM = window.LabState.getCalendarMonth(state.turn);
+
+      // 1. S/A評価連発による東京本社・技術企画部からの栄転引き抜き（ババ押し付け戦術も可能！）
+      const poachCandidates = activeNow.filter(m => (m.highEvalScore || 0) >= 2);
+      if (!hqEvent && activeNow.length >= 3 && poachCandidates.length > 0 && (state.turn - (state.lastPoachTurn || -10)) >= 5 && Math.random() < 0.48) {
+        poachCandidates.sort((a, b) => (b.highEvalScore || 0) - (a.highEvalScore || 0));
+        state.lastPoachTurn = state.turn;
+        hqEvent = { kind: 'hq_poach', memberId: poachCandidates[0].id };
+      }
+
+      // 2. 役員視察ツアー（会議室プレゼン重視 / 現場ラボ作業重視 / 技術深掘り）
+      if (!hqEvent && activeNow.length >= 2 && state.turn >= 10 && state.turn <= 33 && (state.execInspectCount || 0) < 2 && (state.turn - (state.lastExecInspectTurn || -10)) >= 8 && Math.random() < 0.24) {
+        const types = ['boardroom', 'lab_floor', 'tech_deep'];
+        const inspType = types[Math.floor(Math.random() * types.length)];
+        state.execInspectCount = (state.execInspectCount || 0) + 1;
+        state.lastExecInspectTurn = state.turn;
+        hqEvent = { kind: 'exec_inspect', inspType };
+      }
+
+      // 3. 年度末（1〜2月）の謎の予算押し付け
+      if (!hqEvent && (calM === 1 || calM === 2) && (state.lastBudgetDumpYear || 0) !== Math.floor(state.turn / 12) && Math.random() < 0.45) {
+        state.lastBudgetDumpYear = Math.floor(state.turn / 12);
+        hqEvent = { kind: 'budget_dump', amount: 45 };
+      }
+
+      // 4. 期中の一律予算シーリング（没収）
+      if (!hqEvent && calM !== 3 && state.budget >= 90 && (state.budgetCeilingCount || 0) < 2 && (state.turn - (state.lastCeilingTurn || -10)) >= 7 && Math.random() < 0.18) {
+        state.budgetCeilingCount = (state.budgetCeilingCount || 0) + 1;
+        state.lastCeilingTurn = state.turn;
+        hqEvent = { kind: 'budget_ceiling', amount: 40 + Math.floor(Math.random() * 16) };
+      }
+    }
+
+    // 事業部無茶振りイベント（7ターン目以降・上層部横やりと被らない月のみ）
     const diffCfg = (C.DIFFICULTY && C.DIFFICULTY[state.difficulty || 'normal']) || { demandProb: 0.35 };
     let bizDemand = null;
-    if (!triggerEval && !warNotice && !accidentEvent && state.turn >= 7 && Math.random() < diffCfg.demandProb) {
+    if (!triggerEval && !warNotice && !accidentEvent && !hqEvent && state.turn >= 7 && Math.random() < diffCfg.demandProb) {
       const list = window.LAB_DATA.BUSINESS_DEMANDS;
       bizDemand = list[Math.floor(Math.random() * list.length)];
     }
 
-    return { gameOver: false, recruited, triggerEval, bizDemand, caughtIncidents, warNotice, accidentEvent };
+    return { gameOver: false, recruited, triggerEval, bizDemand, hqEvent, caughtIncidents, warNotice, accidentEvent };
   },
 
   // 研究員同士の「月報会（進捗報告会）」掛け合い議事録を生成

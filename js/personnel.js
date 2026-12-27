@@ -57,12 +57,33 @@ window.LabPersonnel = {
       hidden.scholar = this._rand(72, 95);
       hidden.social = this._rand(10, 32); // 社会人力ゼロの奇才
       hidden.spender = this._rand(60, 88);
+    } else if (archetype === 'elite') {
+      // 東京本社期待枠（薩長肥系名門・役員推薦）：50%で真のエース、50%で口だけ見栄っ張りエリート！
+      attrs.univ = '国立';
+      attrs.degree = Math.random() < 0.7 ? '課程博士' : '修士';
+      if (Math.random() < 0.5) {
+        hidden.skill = this._rand(80, 94);
+        hidden.deskBound = this._rand(12, 32);
+        hidden.social = this._rand(65, 88);
+        hidden.vanity = this._rand(45, 70);
+      } else {
+        hidden.skill = this._rand(32, 52);
+        hidden.deskBound = this._rand(70, 92);
+        hidden.vanity = this._rand(75, 95);
+        hidden.spender = this._rand(65, 88);
+        hidden.social = this._rand(65, 88);
+      }
     }
 
+    const isElite = archetype === 'elite';
     return {
       id: `m_${id}`,
       name,
       joinedTurn,
+      isElite,            // 本社期待枠（薩長肥出身・サブ不可＆C査定で本社横やり）
+      faction: isElite ? '薩長肥系名門' : null,
+      highEvalScore: 0,   // S(+2)・A(+1)評価の蓄積（2以上で東京本社から栄転引き抜き発生）
+      promoted: false,    // 東京本社・技術企画部へ栄転異動フラグ
       portraitSeed: this._rand(1, 9999),
       attrs,
       hidden,
@@ -76,7 +97,9 @@ window.LabPersonnel = {
       lastReport: {
         month: 0,
         claimedProgress: 0,
-        text: '着任しました。テーマのアサインをお待ちしています。',
+        text: isElite
+          ? '東京本社からの推薦で着任しました（薩長肥系名門出身）。リーダーとして大型テーマを牽引する所存です。'
+          : '着任しました。テーマのアサインをお待ちしています。',
         reagentCost: 0,
         outsourceCost: 0,
         travelCost: 0,

@@ -243,8 +243,9 @@ window.LabEvents = {
   dropTheme(state, theme) {
     if (!theme || theme.status !== 'active') return;
     theme.status = 'dropped';
-    theme.launchResult = 'PI判断で自主撤退（損切り）';
-    state.trust = Math.max(0, state.trust - 3);
+    theme.launchResult = theme.isExecutivePet ? '役員肝いり案件を損切り中止' : 'PI判断で自主撤退（損切り）';
+    const trustPen = theme.isExecutivePet ? 12 : 3;
+    state.trust = Math.max(0, state.trust - trustPen);
     theme.memberIds.forEach(mid => {
       const m = window.LabState.getMemberById(state, mid);
       if (m) {
@@ -252,7 +253,137 @@ window.LabEvents = {
         m.themeId = null;
       }
     });
-    window.LabState.addLog(state, `🛑 【テーマ自主撤退】『${theme.title}』を損切り中止した（事業部信頼-3 / 担当モチベ-8）。`, 'warn');
+    const extraMsg = theme.isExecutivePet ? '（👑 役員肝いり案件の中止により東京本社から激怒！信頼-12）' : '（事業部信頼-3 / 担当モチベ-8）';
+    window.LabState.addLog(state, `🛑 【テーマ自主撤退】『${theme.title}』を損切り中止した${extraMsg}。`, theme.isExecutivePet ? 'danger' : 'warn');
+  },
+
+  // DR成功直後の「役員肝いり案件」を即着工（メンバー強制アサイン・特別予算+30万・信頼+6）
+  startExecutivePetTheme(state, req, memberIds) {
+    const members = (memberIds || []).map(id => window.LabState.getMemberById(state, id)).filter(m => m && !m.resigned);
+    if (members.length === 0 || !req) return null;
+    const builtSpecs = this.buildCustomerSpecs(req, 'normal');
+    // 役員の思いつき案件は「評価軸ズレ」または「空中戦」になりやすい
+    if (builtSpecs.customerCase === 'solid' && Math.random() < 0.65) {
+      builtSpecs.customerCase = Math.random() < 0.6 ? 'drift' : 'vapor';
+      builtSpecs.specs.forEach(s => {
+        if (s.key === 'cost' || s.key === 'proc') s.trueTarget = Math.min(94, s.trueTarget + 10);
+      });
+    }
+    const theme = {
+      id: `t_${state.nextThemeSeq++}`,
+      reqId: req.id,
+      title: req.title,
+      division: req.division,
+      reqField: req.reqField,
+      reqRole: req.reqRole,
+      potentialProfit: req.potentialProfit,
+      isMajor: true,
+      isExecutivePet: true,
+      goalText: (req.proposals && req.proposals.normal) || req.mustDesc,
+      corpMust: req.mustDesc,
+      piGuideText: '東京本社役員の鶴の一声（トップダウン特命）',
+      distortMode: 'normal',
+      memberIds: members.map(m => m.id),
+      budgetLevel: 'normal',
+      trueProgress: 0,
+      claimedProgress: 0,
+      mustFit: 72,
+      scaleScore: 60,
+      specs: builtSpecs.specs,
+      customerCase: builtSpecs.customerCase,
+      caseRevealed: false,
+      customerInterest: builtSpecs.customerInterest,
+      sampleMilestones: { m45: false, m75: false },
+      piTranslated: false,
+      patentFiled: false,
+      strongPatent: false,
+      pairMonths: 0,
+      rivalPatentTurns: 9 + Math.floor(Math.random() * 4),
+      rivalPreempted: false,
+      status: 'active',
+      launchResult: null,
+      stagnantMonths: 0
+    };
+    members.forEach(m => {
+      state.themes.forEach(t => { t.memberIds = t.memberIds.filter(id => id !== m.id); });
+      m.themeId = theme.id;
+    });
+    state.themes.push(theme);
+    state.trust = Math.min(100, state.trust + 6);
+    state.budget += 30;
+    window.LabState.addLog(state, `👑 【役員肝いり特命】『${theme.title}』へ${members.map(m => m.name).join('＆')}を強制アサイン（信頼+6 / 特別研究費+30万 / 中止時ペナルティ重）。`, 'warn');
+    window.LabState.addAAR(
+      state,
+      `東京本社役員の鶴の一声で『${theme.title}』を緊急立ち上げ`,
+      `DR成功直後の${members.map(m => m.name).join('＆')}が、専門一致度も関係なく役員の思いつき案件へねじ込まれた`
+    );
+    return theme;
+  },
+
+  // 役員視察ツアー（3タイプ：会議室プレゼン重視 / 現場ラボ作業重視 / 技術深掘り）の判定
+  resolveExecutiveInspection(state, inspType, memberId) {
+    const m = window.LabState.getMemberById(state, memberId);
+    if (!m) return { title: '視察終了', text: '視察を終えた。', tone: 'info' };
+    const h = m.hidden;
+    const viol = m.stats.totalRuleViolations || 0;
+
+    if (inspType === 'boardroom') {
+      // 会議室プレゼン重視（文系専務）：資料の綺麗さ・口の上手さ・規定遵守を見る（中身が空でも高評価！）
+      const score = h.social * 0.6 + h.vanity * 0.52 - viol * 12;
+      if (score >= 72) {
+        state.trust = Math.min(100, state.trust + 10);
+        state.budget += 35;
+        m.motivation = Math.min(100, m.motivation + 10);
+        const bluffNote = h.deskBound >= 65 ? '（※実験実態はスカスカだったが、流暢なトークと美しいスライドに専務が完全に魅了された！）' : '';
+        const text = `専務：「素晴らしいプレゼンだ！言葉遣いも資料構成も非の打ち所がない！」${m.name}の会議室プレゼンが大絶賛され、信頼+10・特別予算+35万円を獲得！${bluffNote}`;
+        window.LabState.addLog(state, `🏛️ 【役員視察・大成功】${m.name}の会議室プレゼンが専務に絶賛された（信頼+10 / 予算+35万）。`, 'good');
+        if (h.deskBound >= 65) {
+          window.LabState.addAAR(state, `${m.name}が専務視察プレゼンで高評価を獲得`, `裏では実験嫌い${h.deskBound}の口だけマンだったが、会議室スライド芸だけで専務を丸め込んだ`);
+        }
+        return { title: '会議室プレゼン大絶賛！', text, tone: 'good' };
+      } else {
+        state.trust = Math.max(0, state.trust - 8);
+        const text = `専務：「……君、専門用語ばかりで何が言いたいのかさっぱり分からんぞ。もう少し経営陣向けに資料を作れんのかね」${m.name}の発表が不興を買い、信頼 -8。`;
+        window.LabState.addLog(state, `🏛️ 【役員視察・不評】${m.name}の会議室プレゼンが専務に伝わらず苦言を受けた（信頼-8）。`, 'danger');
+        return { title: '会議室プレゼン不発…', text, tone: 'danger' };
+      }
+    } else if (inspType === 'lab_floor') {
+      // 現場ラボ作業・安全規律重視（製造担当常務）：ドラフトの中身・実験ノート・安全管理を見る
+      const score = (100 - h.deskBound) * 0.65 + h.social * 0.4 - viol * 15;
+      if (score >= 68) {
+        state.trust = Math.min(100, state.trust + 9);
+        state.factoryRel = Math.min(100, state.factoryRel + 10);
+        m.motivation = Math.min(100, m.motivation + 10);
+        const text = `製造担当常務：「ほう、ドラフトの整理整頓も実験ノートの記載も徹底されているな。これなら工場も安心だ！」${m.name}の堅実な現場対応が絶賛された（信頼+9 / 工場友好+10）！`;
+        window.LabState.addLog(state, `🏛️ 【役員視察・現場絶賛】${m.name}の実験室案内とノート管理が製造常務に高評価（信頼+9 / 工場友好+10）。`, 'good');
+        return { title: '現場ラボ視察・大好評！', text, tone: 'good' };
+      } else {
+        state.trust = Math.max(0, state.trust - 10);
+        const reason = h.deskBound >= 65 ? '「実験台が新品同様に綺麗すぎるな……本当に手を動かしているのか？」と見抜かれた' : '「試薬瓶にラベルが貼っていないし安全管理がなっとらん！」と激怒された';
+        const text = `製造担当常務：${reason}。${m.name}の現場対応が大炎上し、信頼 -10。`;
+        window.LabState.addLog(state, `🏛️ 【役員視察・現場炎上】${m.name}のラボ案内で常務に不備を見抜かれた（信頼-10）。`, 'danger');
+        window.LabState.addAAR(state, `製造担当常務のラボ視察で厳重指導を受ける`, `現場対応に当てた${m.name}（実験嫌い${h.deskBound}/社会人力${h.social}）のボロがドラフト前で露呈した`);
+        return { title: '現場ラボ視察・大炎上！', text, tone: 'danger' };
+      }
+    } else {
+      // 技術深掘り型（技術フェロー・博士役員）：分かる文章は前提で、研究能力の深さを見る
+      const score = h.skill * 0.85 + (h.social >= 42 ? 18 : -22);
+      if (score >= 76) {
+        state.trust = Math.min(100, state.trust + 10);
+        state.budget += 40;
+        state.pubsCount = (state.pubsCount || 0) + 1;
+        m.motivation = Math.min(100, m.motivation + 12);
+        const text = `技術フェロー役員：「なるほど、そこまでメカニズムを詰めているか！見事な洞察だ、学会でも堂々と戦えるぞ」${m.name}の深い技術議論が絶賛され、信頼+10・予算+40万・対外発表+1pt！`;
+        window.LabState.addLog(state, `🏛️ 【役員視察・技術絶賛】${m.name}が技術フェロー役員の鋭い質問を完璧に捌き絶賛された（信頼+10 / 予算+40万 / 発表+1pt）。`, 'good');
+        return { title: '技術フェロー役員が大絶賛！', text, tone: 'good' };
+      } else {
+        state.trust = Math.max(0, state.trust - 10);
+        const reason = h.social < 42 ? '資料が支離滅裂で前提の議論にすら入れず一蹴された' : '鋭い理論質問に1分で化けの皮が剥がれ、しどろもどろになってしまった';
+        const text = `技術フェロー役員：「……それ、基礎化学の理解が根本的に怪しくないかね？」${m.name}は${reason}（信頼 -10）。`;
+        window.LabState.addLog(state, `🏛️ 【役員視察・公開処刑】${m.name}が技術フェロー役員の深掘り質問に答えられず大失点（信頼-10）。`, 'danger');
+        return { title: '技術深掘り視察・大失点…', text, tone: 'danger' };
+      }
+    }
   },
 
   // 事業化レビュー（デザインレビュー／製品化会議）＆顧客採用（スペックイン）判定
@@ -319,7 +450,7 @@ window.LabEvents = {
         state.profit = +(state.profit + profitGain).toFixed(1);
         state.trust = Math.min(100, state.trust + 16);
         state.papers += 2;
-        state.pubsCount = (state.pubsCount || 0) + 2;
+        state.pubsCount = (state.pubsCount || 0) + 6; // 国際査読論文2報（3pt×2）
         state.launchedCount = (state.launchedCount || 0) + 1;
         theme.status = 'launched';
         theme.launchResult = `奇才の大逆転（+${profitGain}億）`;
@@ -336,7 +467,7 @@ window.LabEvents = {
         return { outcome: 'miracle', title: 'セレンディピティ大逆転！', detail: msg, profitGain };
       }
       state.papers += 2;
-      state.pubsCount = (state.pubsCount || 0) + 2;
+      state.pubsCount = (state.pubsCount || 0) + 6; // 国際査読論文2報（3pt×2）
       state.trust = Math.max(0, state.trust - 6);
       theme.status = 'dropped';
       theme.launchResult = '論文2報のみ（事業化見送り）';
@@ -419,7 +550,7 @@ window.LabEvents = {
     state.trust = Math.min(100, state.trust + 14);
     state.budget += 80; // 次期探索テーマ向け成功報酬予算
     state.papers += 1;
-    state.pubsCount = (state.pubsCount || 0) + 1;
+    state.pubsCount = (state.pubsCount || 0) + 2; // 事業化に伴う技術発表（+2pt）
     state.launchedCount = (state.launchedCount || 0) + 1;
     theme.status = 'launched';
     theme.launchResult = `顧客採用・事業化（+${profitGain}億）`;
@@ -487,6 +618,8 @@ window.LabEvents = {
       m.transferred = true;
       if (th) th.memberIds = th.memberIds.filter(id => id !== m.id);
       m.themeId = null;
+      // 追放メンバーの未決裁申請を翌月トレイから即除外（幽霊カード防止）
+      state.pendingRequests = (state.pendingRequests || []).filter(r => !(r.memberId === m.id && r.status === 'pending'));
       state.trust = Math.max(0, state.trust - 4);
       window.LabState.getActiveMembers(state).forEach(other => {
         other.motivation = Math.min(100, other.motivation + 6);
@@ -715,6 +848,22 @@ window.LabEvents = {
         messages.push(`💬 ${m.name}（自己${sg}→査定${g}）：${reply}`);
       }
 
+      // S・A評価の蓄積（能力ではなく評価実績で東京本社から栄転引き抜きが来る！ババ押し付け戦術も可能）
+      if (g === 'S') m.highEvalScore = (m.highEvalScore || 0) + 2;
+      else if (g === 'A') m.highEvalScore = (m.highEvalScore || 0) + 1;
+      else m.highEvalScore = Math.max(0, (m.highEvalScore || 0) - 1);
+
+      // 本社期待枠（薩長肥系名門）へC評価をつけると東京本社人事部から激怒の横やり！
+      if (m.isElite && g === 'C') {
+        state.trust = Math.max(0, state.trust - 10);
+        messages.push(`🎖️ 【本社人事からの横やり!!】東京本社期待枠（薩長肥系名門）の${m.name}にC評価をつけたことで本社人事部が激怒！「将来の幹部候補を何だと思っている！」（事業部信頼 -10）`);
+        window.LabState.addAAR(
+          state,
+          `本社期待枠の${m.name}へC査定を下し本社人事部と衝突`,
+          `薩長肥閥の役員推薦枠に遠慮なくC評価を付けた結果、東京本社から強烈な圧力（信頼-10）を受けた`
+        );
+      }
+
       // 実力があるのにC評価されたら転職危機！（ただし日頃のPI信頼65以上ならギリギリ踏みとどまる）
       const resignThreshold = (m.piTrust || 50) >= 65 ? 20 : 35;
       if (g === 'C' && m.hidden.skill >= 65 && m.motivation <= resignThreshold) {
@@ -723,7 +872,9 @@ window.LabEvents = {
         if (m.themeId) {
           const t = window.LabState.getThemeById(state, m.themeId);
           if (t) t.memberIds = t.memberIds.filter(id => id !== m.id);
+          m.themeId = null;
         }
+        state.pendingRequests = (state.pendingRequests || []).filter(r => !(r.memberId === m.id && r.status === 'pending'));
         messages.push(`⚠️ ${m.name}がC査定に絶望し、競合化学メーカーへ転職届を提出して退職した！`);
         window.LabState.addAAR(
           state,
@@ -747,6 +898,28 @@ window.LabEvents = {
         `${sMember.name}が半期査定でS評価を獲得`,
         `裏では実験嫌い${sMember.hidden.deskBound}の口だけマンだったため、実務派の士気が大きく低下した`
       );
+    }
+
+    // 半期決算の連続赤字チェック（予算配賦前の期末残高で判定：2期連続赤字でPI更迭！）
+    if (state.budget < 0) {
+      state.consecutiveDeficitPeriods = (state.consecutiveDeficitPeriods || 0) + 1;
+      if (state.consecutiveDeficitPeriods >= 2) {
+        state.firedForDeficit = true;
+        state.gameOver = true;
+        state.ending = this.resolveEnding(state);
+        messages.unshift(`🚨 【二期連続赤字・PI更迭!!】2期連続の赤字決算を受け、東京本社・取締役会より管理能力欠如による室長解任（更迭）が言い渡された！`);
+        window.LabState.addAAR(
+          state,
+          `二期連続の予算超過（赤字決算）により室長を解任・更迭`,
+          `期末残高 ${state.budget.toLocaleString()}万円で2期連続赤字を計上し、経理部・取締役会から即時更迭処分となった`
+        );
+        messages.forEach(msg => window.LabState.addLog(state, msg, msg.startsWith('🚨') || msg.startsWith('⚠️') || msg.startsWith('🏛️') ? 'danger' : 'info'));
+        return messages;
+      } else {
+        messages.unshift(`🚨 【赤字決算・イエローカード】今期決算が赤字（${state.budget.toLocaleString()}万円）でした！次の半期決算も赤字になると管理責任でPI更迭（解任）されます。倹約令や追加予算稟議で立て直してください！`);
+      }
+    } else {
+      state.consecutiveDeficitPeriods = 0;
     }
 
     // 半期・年度予算の配賦（単年度会計：4月は前年度残高を回収リセット＋余らせすぎ減額査定）
@@ -805,7 +978,7 @@ window.LabEvents = {
       (state.trust || 0) * 4 +
       launchedNow * 80 +
       (state.patents || 0) * 45 +
-      (state.pubsCount || 0) * 30 -
+      (state.pubsCount || 0) * 15 -
       (state.resignedCount || 0) * 80
     );
     return Math.max(0, Math.round(raw * diffCfg.scoreMult));
@@ -813,6 +986,13 @@ window.LabEvents = {
 
   // エンディング判定
   resolveEnding(state) {
+    if (state.firedForDeficit) {
+      return {
+        id: 'budget_fired',
+        title: '二期連続赤字・PI更迭',
+        desc: '2期連続の赤字決算を計上し、東京本社・経理部と取締役会から管理能力欠如を理由に室長解任（更迭）を言い渡された。後任には本社経理出身の厳格な管理職が送り込まれた。'
+      };
+    }
     if (state.trust <= 0) {
       return {
         id: 'dissolved',

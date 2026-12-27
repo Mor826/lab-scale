@@ -30,6 +30,9 @@ window.LabState = {
       warPhase: 0,              // 時代の変化（0:平時 / 1:開戦・本土防衛 / 2:遠征軍派遣 / 3:停戦・復興特需）
       safetyStanddown: false,   // 労災発生による今月の全実験停止・安全活動月間フラグ
       lastAccidentTurn: -10,    // 直近の労災発生ターン（連発防止）
+      austerityMode: false,     // 研究室内「倹約令」発動フラグ（経費-35% / 進捗-15%・モチベ低下）
+      consecutiveDeficitPeriods: 0, // 半期決算の連続赤字回数（2期連続でPI更迭）
+      firedForDeficit: false,   // 二期連続赤字によるPI更迭フラグ
       nextMemberSeq: 4,
       nextThemeSeq: 1,
       gameOver: false,

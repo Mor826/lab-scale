@@ -405,6 +405,49 @@ window.LAB_DATA = {
     }
   ],
 
+  // 東京本社役員の思いつき「トップダウン肝いり案件」（DR成功直後にねじ込まれる）
+  EXECUTIVE_PET_REQUESTS: [
+    {
+      id: 'exec_supercond',
+      division: '東京本社・常務肝いり特命',
+      title: '【常務肝いり】AI駆動・次世代超低損失メタマテリアル基板',
+      mustDesc: '常務が昨日の連邦経済新聞で読んで感銘を受けた先端素材。「成功させた君たちなら既存ラインで安く作れるだろう」と直々に指名された。',
+      reqField: '無機専攻',
+      reqRole: '物性・分析系',
+      potentialProfit: 3.4,
+      isMajor: true,
+      isExecutivePet: true,
+      specLabels: { prop: '超低損失特性', proc: '既存ライン適性', cost: '常務希望原価', dur: '長期環境安定' },
+      proposals: { normal: '常務特命メタマテリアル複合処方の探索および既存基板ラインでの試作検証' }
+    },
+    {
+      id: 'exec_selfheal',
+      division: '東京本社・専務肝いり特命',
+      title: '【専務肝いり】自己修復・超耐久スマート外装コーティング',
+      mustDesc: '専務が海外視察で一目惚れしたバズワード素材。「傷が10秒で消えて現行塗料と同じ値段で作れ」との無茶な鶴の一声。',
+      reqField: '有機専攻',
+      reqRole: '合成系',
+      potentialProfit: 3.0,
+      isMajor: true,
+      isExecutivePet: true,
+      specLabels: { prop: '自己修復速度', proc: 'スプレー塗工性', cost: '現行塗料並原価', dur: '屋外10年耐候' },
+      proposals: { normal: '動的共有結合ポリマーを用いた自己修復塗膜の処方開発と耐候性評価' }
+    },
+    {
+      id: 'exec_circular',
+      division: '東京本社・副社長肝いり特命',
+      title: '【副社長肝いり】完全ケミカルリサイクル対応・超高強度バイオ樹脂',
+      mustDesc: '東京本社の株主総会向け目玉ネタ。「金属並みの強度で、お湯で100%モノマーに戻り、しかも安い夢の樹脂」を大至急立ち上げよ。',
+      reqField: '有機専攻',
+      reqRole: '合成系',
+      potentialProfit: 3.2,
+      isMajor: true,
+      isExecutivePet: true,
+      specLabels: { prop: '金属代替強度', proc: '射出成形性', cost: '量産原価目標', dur: '易分解リサイクル' },
+      proposals: { normal: '易解重合バイオエンジニアリングプラスチックの合成と成形・強度バランス評価' }
+    }
+  ],
+
   // 事業部の定例無茶振りイベント
   BUSINESS_DEMANDS: [
     {
@@ -530,7 +573,7 @@ window.LAB_DATA = {
     {
       id: 'nobel_red',
       title: 'ノーベル賞候補、会社は赤字',
-      cond: (st) => (st.pubsCount || 0) >= 5 && st.profit < 2.5,
+      cond: (st) => (st.pubsCount || 0) >= 12 && st.profit < 2.5,
       desc: '学会発表と国際論文は量産されたが、工場で売れる製品はほぼ出なかった。学会では称賛され、東京本社の取締役会では冷ややかな拍手が起きた。'
     },
     {

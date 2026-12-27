@@ -1,6 +1,6 @@
 // ゲームバランス定数・段階的開示スケジュール定義
 window.LAB_CONFIG = {
-  VERSION: '1.1.1',
+  VERSION: '1.3.0',
   TOTAL_MONTHS: 36,          // 3年間（36ターン）
   START_YEAR: 1,
   START_MONTH: 4,            // 1年4月スタート
@@ -23,7 +23,7 @@ window.LAB_CONFIG = {
     launched: 3,             // 事業化（顧客スペック全達成・採用）件数
     drCount: 3,              // 製品化会議（DR）開催目標（互換用）
     patents: 4,              // 特許出願数（製品化前に必須）
-    pubs: 5                  // 学会発表＋論文投稿数
+    pubs: 12                 // 対外発表ポイント目標（国内+1pt / 国際+2pt / 査読論文+3pt / 社内0pt）
   },
 
   // 予算配分レベル（月額の基本消耗品コスト・進捗倍率）

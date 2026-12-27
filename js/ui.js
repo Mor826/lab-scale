@@ -86,17 +86,33 @@ window.LabUI = {
     const standdownWarn = state.safetyStanddown
       ? `<div style="margin-top:5px"><span class="badge danger">🦺 【労災・安全活動月間】今月は全研究員の実験が全面停止（進捗0%）！KY・5S活動に専念</span></div>`
       : '';
+    const deficitWarn = (state.consecutiveDeficitPeriods || 0) >= 1
+      ? `<div style="margin-top:5px"><span class="badge danger">🚨 【赤字イエローカード】前期赤字！今期決算も赤字ならPI更迭（解任）</span></div>`
+      : '';
+    const austOn = Boolean(state.austerityMode);
+    const austBar = `
+      <div style="margin-top:7px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-top:6px;border-top:1px dashed #cbd5e1">
+        <span style="font-size:11px;font-weight:700;color:${austOn ? '#b91c1c' : 'var(--text-muted)'}">
+          ${austOn ? '✂️ 倹約令発動中（経費-35% / 進捗-15%・士気↓）' : '✂️ 研究室への倹約令：未発令（通常運用）'}
+        </span>
+        <button class="${austOn ? 'btn-danger' : 'btn-secondary'} btn-sm" data-toggle-austerity="1">
+          ${austOn ? '倹約令を解除する' : '✂️ 倹約令を発令する'}
+        </button>
+      </div>
+    `;
     const kpiHtml = `
       <div class="card" style="padding:8px 10px;margin-bottom:10px;background:#f8fafc">
         <div class="palette-title" style="margin-bottom:4px">🎯 会社からの部署目標（3年間KPI） ${warBadge}</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px">
           <span class="badge ${launchedNow >= launchGoal ? 'ok' : ''}">事業化(顧客採用) ${launchedNow}/${launchGoal}</span>
           <span class="badge ${patNow >= kpi.patents ? 'ok' : ''}">特許出願 ${patNow}/${kpi.patents}</span>
-          <span class="badge ${pubNow >= kpi.pubs ? 'ok' : ''}">学会/論文 ${pubNow}/${kpi.pubs}</span>
+          <span class="badge ${pubNow >= kpi.pubs ? 'ok' : ''}" title="国内学会+1pt / 国際会議+2pt / 査読論文+3pt / 社内報告0pt">対外発表 ${pubNow}/${kpi.pubs}pt</span>
         </div>
+        ${deficitWarn}
         ${standdownWarn}
         ${fiscalWarn}
         ${promiseHtml}
+        ${austBar}
       </div>
     `;
 
@@ -116,7 +132,10 @@ window.LabUI = {
     ` : '';
 
     const trayEl = document.getElementById('approvalTray');
-    const reqs = state.pendingRequests || [];
+    const reqs = (state.pendingRequests || []).filter(r => {
+      const rm = window.LabState.getMemberById(state, r.memberId);
+      return !(rm && rm.resigned && r.status === 'pending');
+    });
     if (reqs.length === 0) {
       trayEl.innerHTML = kpiHtml + pantryPeekHtml;
     } else {
@@ -130,6 +149,8 @@ window.LabUI = {
                 : (r.status === 'rejected' ? '<span class="badge danger">却下済</span>' : '<span class="badge warn">未決裁</span>');
               const isPub = r.kind === 'publication';
               const riskBadge = isPub && r.riskLevel >= 3 ? '<span class="badge danger">査読あり・要注意</span>' : '';
+              const pubPts = isPub ? (typeof r.pubPoints === 'number' ? r.pubPoints : (r.pubTier === 'paper' ? 3 : (r.pubTier === 'international' ? 2 : (r.pubTier === 'domestic' ? 1 : 0)))) : 0;
+              const ptsBadge = isPub ? `<span class="badge ${pubPts >= 2 ? 'ok' : 'muted'}">${pubPts > 0 ? `KPI +${pubPts}pt` : '社内のみ(0pt)'}</span>` : '';
               let verifyBadge = '';
               if (isPub && r.verified) {
                 verifyBadge = r.hasFraud
@@ -154,7 +175,7 @@ window.LabUI = {
                   <div class="slot-sub">${isPub ? '予稿抜粋：' : '理由：'}${window.LabUtils.escapeHtml(r.reason)}</div>
                   ${r.whistleNote ? `<div class="compat-note" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b">${window.LabUtils.escapeHtml(r.whistleNote)}</div>` : ''}
                   <div class="member-name-row" style="flex-wrap:wrap;gap:4px">
-                    <div style="display:flex;gap:4px;flex-wrap:wrap">${stBadge}${riskBadge}${verifyBadge}${rewriteBadge}</div>
+                    <div style="display:flex;gap:4px;flex-wrap:wrap">${stBadge}${ptsBadge}${riskBadge}${verifyBadge}${rewriteBadge}</div>
                     <div style="display:flex;gap:4px;flex-wrap:wrap">
                       ${verifyBtn}
                       ${rewriteBtn}
@@ -318,6 +339,7 @@ window.LabUI = {
                 <span class="attr-chip">${m.attrs.faculty}</span>
                 <span class="attr-chip role">${m.attrs.role}</span>
                 <span class="attr-chip">${m.attrs.field}</span>
+                ${m.isElite ? '<span class="badge danger">🎖️本社期待枠(薩長肥・サブ不可)</span>' : ''}
                 ${(m.watchMonths || 0) > 0 ? `<span class="badge danger">👁️毎朝ノート監視(残${m.watchMonths}ヶ月)</span>` : ''}
               </div>
               ${m.tags.length > 0 ? `<div class="sticky-row">${m.tags.map(t => `<span class="sticky-tag">${esc(t)}</span>`).join('')}</div>` : ''}
@@ -411,7 +433,7 @@ window.LabUI = {
             <span class="member-name">${window.LabUtils.escapeHtml(t.title)}</span>
             <span class="badge">見込み ${t.potentialProfit}億</span>
           </div>
-          <div class="slot-sub" style="margin-top:3px">担当：${window.LabUtils.escapeHtml(memberNames || '担当者なし')} ${t.piTranslated ? '<span class="badge ok">PI資料添削済</span>' : ''} ${patentBadge} ${raceBadge}</div>
+          <div class="slot-sub" style="margin-top:3px">担当：${window.LabUtils.escapeHtml(memberNames || '担当者なし')} ${t.isExecutivePet ? '<span class="badge danger">👑役員肝いり</span>' : ''} ${t.piTranslated ? '<span class="badge ok">PI資料添削済</span>' : ''} ${patentBadge} ${raceBadge}</div>
           <div class="slot-sub" style="margin-top:4px;color:var(--text-main)">目標：${t.goalText}</div>
           <div class="prog-wrap">
             <div class="prog-label">
@@ -519,7 +541,7 @@ window.LabUI = {
   showEndingAAR(state) {
     const end = state.ending;
     const gameUrl = (window.LabOnline && window.LabOnline.ONLINE_CONFIG && window.LabOnline.ONLINE_CONFIG.GAME_URL) || 'https://mor826.github.io/lab-scale/';
-    const shareText = `【ラボ・スケール】化学R&D室長3年間の記録：称号『${end.title}』／累計利益 ${state.profit.toFixed(1)}億円／学会・論文 ${state.pubsCount || 0}件／退職者 ${state.resignedCount}名 #ラボスケール ${gameUrl}`;
+    const shareText = `【ラボ・スケール】化学R&D室長3年間の記録：称号『${end.title}』／累計利益 ${state.profit.toFixed(1)}億円／対外発表 ${state.pubsCount || 0}pt／退職者 ${state.resignedCount}名 #ラボスケール ${gameUrl}`;
 
     const memberRows = state.members.map(m => `
       <tr>
@@ -604,7 +626,7 @@ window.LabUI = {
           <span>事業部信頼: <strong>${state.trust}</strong></span>
           <span>事業化(採用): <strong>${launchedNow}/${launchGoal}</strong></span>
           <span>特許: <strong>${state.patents || 0}/${kpi.patents}</strong></span>
-          <span>学会/論文: <strong>${state.pubsCount || 0}/${kpi.pubs}</strong></span>
+          <span>対外発表: <strong>${state.pubsCount || 0}/${kpi.pubs}pt</strong></span>
           <span>退職者: <strong>${state.resignedCount}名</strong></span>
         </div>
         <div style="margin-top:8px;display:flex;gap:6px;align-items:center">
@@ -630,7 +652,7 @@ window.LabUI = {
       </div>
     `;
 
-    const canReadArchive = (end.id !== 'dissolved') || (window.LabStorage.loadMeta().archiveUnlocked);
+    const canReadArchive = (end.id !== 'dissolved' && end.id !== 'budget_fired') || (window.LabStorage.loadMeta().archiveUnlocked);
     const actionsHtml = `
       ${canReadArchive ? '<button id="btnOpenArchiveAAR" class="btn-secondary btn-block">📘 クリア特典『日本立憲連邦・産業R&D白書』を読む</button>' : ''}
       <button id="btnCopyFullLog" class="btn-secondary btn-block">📄 3年間の全記録・ログをまとめてコピー</button>
@@ -691,11 +713,11 @@ window.LabUI = {
       lines.push(`# ラボ・スケール（LAB SCALE）3年間プレイ記録`);
       lines.push(`- 任期終了：${window.LabState.formatDate(Math.min(state.turn, 36))}`);
       lines.push(`- 称号：『${end.title}』`);
-      lines.push(`- 成績：累計利益 ${state.profit.toFixed(1)}億円 / 事業部信頼 ${state.trust} / 事業化(採用) ${launchedNow}/${launchGoal} / 特許 ${state.patents || 0}/${kpi.patents} / 学会・論文 ${state.pubsCount || 0}/${kpi.pubs} / 退職者 ${state.resignedCount}名`);
+      lines.push(`- 成績：累計利益 ${state.profit.toFixed(1)}億円 / 事業部信頼 ${state.trust} / 事業化(採用) ${launchedNow}/${launchGoal} / 特許 ${state.patents || 0}/${kpi.patents} / 対外発表 ${state.pubsCount || 0}/${kpi.pubs}pt / 退職者 ${state.resignedCount}名`);
       lines.push('');
       lines.push('## 研究員・隠し性格（0-100）答え合わせ');
       state.members.forEach(m => {
-        const stLabel = m.resigned ? (m.dismissed ? '[懲戒解雇]' : (m.transferred ? '[配置転換]' : '[退職]')) : '[在籍]';
+        const stLabel = m.resigned ? (m.promoted ? '[本社栄転]' : (m.dismissed ? '[懲戒解雇]' : (m.transferred ? '[配置転換]' : '[退職]'))) : '[在籍]';
         lines.push(`- ${m.name} ${stLabel} (${m.attrs.univ}/${m.attrs.degree}/${m.attrs.faculty}/${m.attrs.role}/${m.attrs.field})`);
         lines.push(`  地力:${m.hidden.skill} 学者:${m.hidden.scholar} 実験嫌:${m.hidden.deskBound} 浪費:${m.hidden.spender} 見栄:${m.hidden.vanity} 社会:${m.hidden.social} / 出張逃:${m.stats.totalTripEscapes} 無実験:${m.stats.totalMonthsNoBench} 違反:${m.stats.totalRuleViolations}`);
       });
