@@ -44,18 +44,28 @@ window.LabApp = {
       { id: 'dissolved', title: '中央研・探索グループ解散', desc: '事業部信頼ゼロによる途中解散エンド。' },
       { id: 'budget_fired', title: '二期連続赤字・PI更迭', desc: '半期決算で2期連続赤字を計上したことによる室長解任エンド。' }
     ]);
+    const hintMap = {
+      legend_lab: 'ヒント：累計利益5億以上・高信頼・部署KPI2つ以上を達成し退職者を抑えよう',
+      solid_pi: 'ヒント：着実に事業化を進め、累計利益2.5億以上で任期を完走しよう',
+      nobel_red: 'ヒント：事業化より学会発表・査読論文（12pt以上）を優先すると…？',
+      slide_empire: 'ヒント：実務派の退職者が2名以上出てしまい、利益が伸び悩むと…？',
+      patent_fortress: 'ヒント：事業化は届かずとも、特許出願を5件以上積み上げると…？',
+      survived: 'ヒント：大ヒットも大炎上も回避して3年間を完走しよう',
+      dissolved: 'ヒント：事業部からの信頼が0になると…？',
+      budget_fired: 'ヒント：半期決算で2期連続の赤字を計上してしまうと…？'
+    };
     const bodyHtml = `
       <p class="panel-hint">累計完走回数：<strong>${meta.clearedCount || 0}回</strong> ／ 達成エンディング：<strong>${achieved.size} / ${allEnds.length}</strong></p>
       <div class="card-stack">
         ${allEnds.map(e => {
           const ok = achieved.has(e.id);
           return `
-            <div class="card ${ok ? 'ok-border' : ''}" style="padding:8px 10px;opacity:${ok ? 1 : 0.6}">
+            <div class="card ${ok ? 'ok-border' : ''}" style="padding:8px 10px;opacity:${ok ? 1 : 0.72}">
               <div class="member-name-row">
                 <strong>${ok ? '🏆 ' + e.title : '🔒 ？？？（未達成）'}</strong>
                 <span class="badge ${ok ? 'ok' : 'muted'}">${ok ? '達成済' : '未達成'}</span>
               </div>
-              <div class="slot-sub" style="margin-top:3px">${ok ? e.desc : '3年間の室長運営で特定条件を満たすと解放されます。'}</div>
+              <div class="slot-sub" style="margin-top:3px">${ok ? e.desc : (hintMap[e.id] || '3年間の室長運営で特定条件を満たすと解放されます。')}</div>
             </div>
           `;
         }).join('')}
@@ -90,7 +100,8 @@ window.LabApp = {
   openArchiveLazy() {
     const show = () => { if (window.LabArchive) window.LabArchive.open(); };
     if (window.LabArchive) return show();
-    window.LabUtils.loadScriptOnce('js/archive.js?v=20261227v10')
+    const ver = (window.LAB_CONFIG && window.LAB_CONFIG.ASSET_VER) || '20261227v11';
+    window.LabUtils.loadScriptOnce(`js/archive.js?v=${ver}`)
       .then(show)
       .catch(() => alert('白書データの読み込みに失敗しました。'));
   },
@@ -1339,6 +1350,11 @@ window.LabApp = {
         const th = window.LabState.getThemeById(this.state, t.dataset.filePatent);
         const cost = window.LAB_CONFIG.PATENT_COST;
         if (th && !th.patentFiled && !th.rivalPreempted) {
+          if (this.state.budget < cost) {
+            window.LabAudio.alert();
+            alert(`残予算が不足しているため特許出願できません（必要：${cost}万円 / 現在：${this.state.budget}万円）。`);
+            return;
+          }
           this.state.budget -= cost;
           th.patentFiled = true;
           const thMembers = th.memberIds.map(mid => window.LabState.getMemberById(this.state, mid)).filter(Boolean);

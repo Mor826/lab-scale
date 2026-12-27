@@ -11,6 +11,11 @@ window.LabState = {
       window.LabPersonnel.createMember(2, usedNames, 'desk_bluffer'),
       window.LabPersonnel.createMember(3, usedNames, 'wild_genius')
     ];
+    // 初期3名のロール極端偏り防止（HARD序盤の理不尽回避：理/工・合成/分析が最低1名ずつ）
+    if (!members.some(m => m.attrs.faculty === '理学部')) members[2].attrs.faculty = '理学部';
+    if (!members.some(m => m.attrs.faculty === '工学部')) members[0].attrs.faculty = '工学部';
+    if (!members.some(m => m.attrs.role === '合成系')) members[0].attrs.role = '合成系';
+    if (!members.some(m => m.attrs.role === '物性・分析系')) members[1].attrs.role = '物性・分析系';
 
     const state = {
       version: C.VERSION,

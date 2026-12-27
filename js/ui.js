@@ -454,7 +454,7 @@ window.LabUI = {
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               ${canPairAdd ? `<button class="btn-secondary btn-sm" data-add-pair="${t.id}">＋ ペア追加</button>` : ''}
-              ${canPatent ? `<button class="btn-secondary btn-sm" data-file-patent="${t.id}">📜 特許出願(${window.LAB_CONFIG.PATENT_COST}万)</button>` : ''}
+              ${canPatent ? `<button class="btn-secondary btn-sm" data-file-patent="${t.id}" ${state.budget < window.LAB_CONFIG.PATENT_COST ? 'disabled title="残予算不足のため出願不可"' : ''}>📜 特許出願(${window.LAB_CONFIG.PATENT_COST}万)</button>` : ''}
               ${canLaunch ? `<button class="btn-primary btn-sm" data-launch-theme="${t.id}">🏭 製品化会議(DR)へ</button>` : ''}
               <button class="btn-ghost btn-sm" style="color:var(--danger)" data-drop-theme="${t.id}" title="損切り撤退（信頼-3/担当モチベ-8）">🛑撤退</button>
             </div>

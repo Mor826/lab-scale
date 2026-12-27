@@ -431,20 +431,23 @@ window.LabSim = {
         const h = m.hidden;
         const caseLabels = { solid: '本命案件（ガチ引き合い）', drift: '営業の伝言ズレ（評価軸違い）', vapor: '営業の空中戦（口約束・超難関）' };
         if (h.social >= 65) {
-          // 社会人力高：全項目真値開示＋案件正体見抜き＋最も厳しい項目の仕様緩和！
+          // 社会人力高：全項目真値開示＋案件正体見抜き＋最も厳しい項目の仕様緩和（1テーマ最大2回まで）
           theme.specs.forEach(s => { s.revealed = true; });
           theme.caseRevealed = true;
           theme.customerInterest = Math.min(100, (theme.customerInterest || 30) + 22);
           const hardest = [...theme.specs].sort((a, b) => (b.trueTarget - b.current) - (a.trueTarget - a.current))[0];
           let relaxNote = '';
-          if (hardest) {
+          if (hardest && (theme.relaxCount || 0) < 2) {
             const cut = 6 + Math.floor(Math.random() * 4);
             hardest.trueTarget = Math.max(55, hardest.trueTarget - cut);
-            relaxNote = `さらに「${hardest.label}」の顧客要求を -${cut}（目標${hardest.trueTarget}）へ緩和交渉に成功！`;
+            theme.relaxCount = (theme.relaxCount || 0) + 1;
+            relaxNote = `さらに「${hardest.label}」の顧客要求を -${cut}（目標${hardest.trueTarget}）へ緩和交渉に成功！（緩和 ${theme.relaxCount}/2回）`;
+          } else {
+            relaxNote = 'なお、顧客の社内稟議上これ以上の仕様緩和は譲れないとのこと（関心度のみUP）。';
           }
           results.push(`🤝 【顧客同行・神折衝】${m.name}が顧客の技術担当と意気投合！『${theme.title}』の真スペック全4項目と案件実態【${caseLabels[theme.customerCase]}】を完全把握。${relaxNote}`);
         } else if (h.social >= 45) {
-          // 社会人力標準：未判明2項目開示＋正体把握（全判明済なら微緩和）
+          // 社会人力標準：未判明2項目開示＋正体把握（全判明済なら最大2回まで微緩和）
           const unrevealed = theme.specs.filter(s => !s.revealed);
           theme.caseRevealed = true;
           theme.customerInterest = Math.min(100, (theme.customerInterest || 30) + 12);
@@ -453,10 +456,13 @@ window.LabSim = {
             opened.forEach(s => { s.revealed = true; });
             const openText = opened.map(s => `${s.label}:${s.trueTarget}${s.trueTarget - s.salesTarget >= 6 ? '(営業値より厳!)' : ''}`).join('／');
             results.push(`🤝 【顧客同行・ヒアリング】${m.name}と顧客先を訪問し『${theme.title}』の真スペック（${openText}）と案件実態【${caseLabels[theme.customerCase]}】を確認した。`);
-          } else {
+          } else if ((theme.relaxCount || 0) < 2) {
             const hardest = [...theme.specs].sort((a, b) => (b.trueTarget - b.current) - (a.trueTarget - a.current))[0];
             if (hardest) hardest.trueTarget = Math.max(55, hardest.trueTarget - 4);
-            results.push(`🤝 【顧客同行・仕様折衝】${m.name}と再訪問し、「${hardest ? hardest.label : '要求仕様'}」の基準を -4 ほど微緩和してもらった。`);
+            theme.relaxCount = (theme.relaxCount || 0) + 1;
+            results.push(`🤝 【顧客同行・仕様折衝】${m.name}と再訪問し、「${hardest ? hardest.label : '要求仕様'}」の基準を -4 ほど微緩和してもらった（緩和 ${theme.relaxCount}/2回）。`);
+          } else {
+            results.push(`🤝 【顧客同行】${m.name}と顧客先を訪問し関係維持に努めたが、これ以上の仕様緩和は社内稟議上不可とのことだった。`);
           }
         } else {
           // 社会人力低：顧客の前でやらかして大混乱！

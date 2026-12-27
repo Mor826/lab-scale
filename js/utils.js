@@ -1,6 +1,5 @@
-// G2 個人スタジオ共通ミニ基盤（XSS防御・WeakMap差分DOM更新・HiDPI Canvas・動的スクリプトロード）
+// G2 個人スタジオ共通ミニ基盤（XSS防御・HiDPI Canvas・動的スクリプトロード）
 window.LabUtils = {
-  _htmlCache: new WeakMap(),
   _loadedScripts: new Set(),
 
   // HTMLエスケープ（CIC由来：付箋メモやユーザー入力のXSS完全防御）
@@ -12,15 +11,6 @@ window.LabUtils = {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
-  },
-
-  // 差分がある時だけ innerHTML を更新（大政稟議由来：クリック不発＆スクロール飛び防止）
-  setHtmlIfChanged(el, html) {
-    if (!el) return false;
-    if (this._htmlCache.get(el) === html) return false;
-    el.innerHTML = html;
-    this._htmlCache.set(el, html);
-    return true;
   },
 
   // HiDPI Canvas セットアップ（CIC由来：スマホ・Retina環境での滲み防止）

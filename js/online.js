@@ -131,12 +131,15 @@ window.LabOnline = (() => {
       return { ok: true, mode: 'local' };
     }
     try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 9000) : null;
       const res = await fetch(ONLINE_CONFIG.RANKING_API_URL.trim(), {
         method: 'POST',
         mode: 'cors',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(Object.assign({ action: 'submit' }, entry))
-      });
+        body: JSON.stringify(Object.assign({ action: 'submit' }, entry)),
+        signal: ctrl ? ctrl.signal : undefined
+      }).finally(() => { if (timer) clearTimeout(timer); });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return { ok: true, mode: 'online' };
     } catch (e) {
