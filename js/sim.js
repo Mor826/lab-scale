@@ -399,6 +399,8 @@ window.LabSim = {
             : '担当テーマなし（文献整理中）';
           const isOverclaim = Boolean(theme && gap >= 15);
           const isBlankNote = Boolean(theme && m.hidden.deskBound >= 68 && m.stats.totalMonthsNoBench > 0 && !(m.watchMonths > 0));
+          // 論文にはうるさいのに実験ノートを取らず付箋・頭の中だけで管理している学者肌（社会人力低）も摘発対象！
+          const isScholarNoNote = Boolean(theme && !isBlankNote && m.hidden.scholar >= 65 && m.hidden.social < 42 && !(m.watchMonths > 0) && Math.random() < 0.65);
           let specFudgeCount = 0;
           const specFudgeLabels = [];
           if (theme && Array.isArray(theme.specs)) {
@@ -413,9 +415,10 @@ window.LabSim = {
           if (isOverclaim) detail += ' ⚠️深刻な過大申告を検出！';
           else if (specFudgeCount > 0) detail += ` ⚠️顧客スペック${specFudgeCount}項目(${specFudgeLabels.join('・')})でデータ水増しを検出！`;
           else if (isBlankNote) detail += ' ⚠️実験ノートが白紙に近い…';
+          else if (isScholarNoNote) detail += ' ⚠️実験はしているがノートを一切取っておらず付箋と記憶頼み！';
 
           m.lastInspection = { month: state.turn, escaped: false, trueProgress: trueP, summary: detail };
-          if ((isOverclaim || isBlankNote || specFudgeCount > 0) && !caughtMemberIds.has(m.id)) {
+          if ((isOverclaim || isBlankNote || isScholarNoNote || specFudgeCount > 0) && !caughtMemberIds.has(m.id)) {
             caughtMemberIds.add(m.id);
             caughtIncidents.push({
               memberId: m.id,
@@ -424,6 +427,7 @@ window.LabSim = {
               claimedProgress: claimP,
               isOverclaim,
               isBlankNote,
+              isScholarNoNote,
               specFudgeCount,
               specFudgeLabels,
               priorCount: m.stats.totalCaughtCount || 0

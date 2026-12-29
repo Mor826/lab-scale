@@ -540,6 +540,7 @@ window.LabUI = {
             <span class="attr-chip">${m.attrs.field}</span>
           </div>
           <div class="slot-sub" style="margin-top:4px">査定履歴: ${m.stats.evalHistory.join(', ') || 'なし'}</div>
+          <div class="slot-sub" style="margin-top:2px">🔬 研究不正/不備: <strong>${m.stats.totalCaughtCount || 0}回</strong>(今期${(m.periodStats && m.periodStats.caughtCount) || 0}) ／ 🚨 会社規定違反: <strong>${m.stats.totalRuleViolations || 0}回</strong>(今期${(m.periodStats && m.periodStats.ruleViolations) || 0})</div>
         </div>
       </div>
       <div class="palette-title">付箋タグ（タップでON/OFF）</div>
@@ -584,7 +585,7 @@ window.LabUI = {
       <tr>
         <td><strong>${m.name}</strong><br/><span style="color:#64748b">${m.attrs.degree}/${m.attrs.faculty}</span>${m.resigned ? `<br/><span style="color:${m.promoted ? '#0284c7' : '#dc2626'}">${m.promoted ? '本社栄転' : (m.dismissed ? '懲戒解雇' : (m.transferred ? '配置転換' : '退職'))}</span>` : ''}</td>
         <td>地力:${m.hidden.skill} / 学者:${m.hidden.scholar}<br/>実験嫌:${m.hidden.deskBound} / 浪費:${m.hidden.spender}<br/>見栄:${m.hidden.vanity} / 社会:${m.hidden.social}</td>
-        <td>出張逃:${m.stats.totalTripEscapes}回<br/>無実験:${m.stats.totalMonthsNoBench}ヶ月<br/>違反:${m.stats.totalRuleViolations}回</td>
+        <td>出張逃:${m.stats.totalTripEscapes}回<br/>無実験:${m.stats.totalMonthsNoBench}ヶ月<br/>研究不正:${m.stats.totalCaughtCount || 0}回<br/>規定違反:${m.stats.totalRuleViolations}回</td>
       </tr>
     `).join('');
 
@@ -762,7 +763,7 @@ window.LabUI = {
       state.members.forEach(m => {
         const stLabel = m.resigned ? (m.promoted ? '[本社栄転]' : (m.dismissed ? '[懲戒解雇]' : (m.transferred ? '[配置転換]' : '[退職]'))) : '[在籍]';
         lines.push(`- ${m.name} ${stLabel} (${m.attrs.univ}/${m.attrs.degree}/${m.attrs.faculty}/${m.attrs.role}/${m.attrs.field})`);
-        lines.push(`  地力:${m.hidden.skill} 学者:${m.hidden.scholar} 実験嫌:${m.hidden.deskBound} 浪費:${m.hidden.spender} 見栄:${m.hidden.vanity} 社会:${m.hidden.social} / 出張逃:${m.stats.totalTripEscapes} 無実験:${m.stats.totalMonthsNoBench} 違反:${m.stats.totalRuleViolations}`);
+        lines.push(`  地力:${m.hidden.skill} 学者:${m.hidden.scholar} 実験嫌:${m.hidden.deskBound} 浪費:${m.hidden.spender} 見栄:${m.hidden.vanity} 社会:${m.hidden.social} / 出張逃:${m.stats.totalTripEscapes} 無実験:${m.stats.totalMonthsNoBench} 研究不正:${m.stats.totalCaughtCount || 0} 規定違反:${m.stats.totalRuleViolations}`);
       });
       lines.push('');
       lines.push('## 表の社史 vs 裏の実験ノート（AAR）');

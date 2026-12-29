@@ -318,7 +318,8 @@ window.LabApp = {
                   ${(ps.subContrib || 0) > 0 ? `<span>共著/支援: <strong>${ps.subContrib}件</strong></span>` : ''}
                   <span>進捗: <strong>${th ? Math.round(th.claimedProgress) + '%' : '-'}</strong></span>
                   ${(ps.piCare || 0) > 0 ? `<span class="suspicious">☕PIお守り:${ps.piCare}回</span>` : ''}
-                  ${ps.ruleViolations > 0 ? `<span class="suspicious">🚨規定違反:${ps.ruleViolations}回</span>` : ''}
+                  ${(ps.caughtCount || 0) > 0 ? `<span class="suspicious">🔬研究不正/不備:${ps.caughtCount}回</span>` : ''}
+                  ${ps.ruleViolations > 0 ? `<span class="suspicious">🚨会社規定違反:${ps.ruleViolations}回</span>` : ''}
                 </div>
                 ${m.tags.length > 0 ? `<div class="sticky-row">${m.tags.map(t => `<span class="sticky-tag">${t}</span>`).join('')}</div>` : ''}
                 <div style="margin-top:6px">
@@ -409,6 +410,7 @@ window.LabApp = {
       issueList.push(`顧客スペック${inc.specFudgeCount}項目の実測値を水増し報告していた${lbl}`);
     }
     if (inc.isBlankNote) issueList.push('実験ノートが白紙に近い（特許証拠保全・研究不正リスク）');
+    if (inc.isScholarNoNote) issueList.push('論文にはうるさいのに実験ノートを一切取っておらず、付箋と頭の中だけで管理していた（特許証跡・再現性ゼロ）');
     if (issueList.length === 0) issueList.push('実験データと報告内容に重大な乖離が検出された');
 
     const bodyHtml = `
@@ -468,6 +470,7 @@ window.LabApp = {
           m.watchMonths = 3;
           m.motivation = Math.max(5, m.motivation - 12); // 反論権ゼロで平謝り
           m.stats.totalRuleViolations = (m.stats.totalRuleViolations || 0) + 2;
+          m.stats.totalCaughtCount = (m.stats.totalCaughtCount || 0) + 1;
           m.stats.totalCaughtCount = (m.stats.totalCaughtCount || 0) + 1;
           if (m.periodStats) {
             m.periodStats.ruleViolations = (m.periodStats.ruleViolations || 0) + 2;
@@ -1071,12 +1074,20 @@ window.LabApp = {
             this.openHardFraudModal(req);
             return;
           }
+          const hadSoftFraud = Boolean(req.hasFraud);
           req.piRewritten = true;
           req.hasFraud = false; // 過剰表現・知財漏洩・不備を徹夜で修正
           req.verified = true;
           req.status = 'approved';
           const reqMember = window.LabState.getMemberById(this.state, req.memberId);
-          if (reqMember && reqMember.periodStats) reqMember.periodStats.piCare = (reqMember.periodStats.piCare || 0) + 1;
+          if (reqMember && reqMember.periodStats) {
+            reqMember.periodStats.piCare = (reqMember.periodStats.piCare || 0) + 1;
+            if (hadSoftFraud && !req.fraudCounted) {
+              req.fraudCounted = true;
+              reqMember.periodStats.caughtCount = (reqMember.periodStats.caughtCount || 0) + 1;
+              reqMember.stats.totalCaughtCount = (reqMember.stats.totalCaughtCount || 0) + 1;
+            }
+          }
           this.state.pendingTroubleLocks.push({
             title: '☕ 徹夜明け・体調回復＆残務処理',
             sub: `${req.memberName}の連名原稿を徹夜で全面改稿した反動`,
@@ -1113,6 +1124,14 @@ window.LabApp = {
           if (req.hasFraud && req.isHardFraud) {
             this.openHardFraudModal(req);
             return;
+          }
+
+          // ソフト不正（知財漏洩・論理飛躍）を検知した場合も今期の摘発記録へ加算（査定FBの冤罪判定防止）
+          if (req.hasFraud && !req.fraudCounted) {
+            req.fraudCounted = true;
+            const vMem = window.LabState.getMemberById(this.state, req.memberId);
+            if (vMem && vMem.periodStats) vMem.periodStats.caughtCount = (vMem.periodStats.caughtCount || 0) + 1;
+            if (vMem && vMem.stats) vMem.stats.totalCaughtCount = (vMem.stats.totalCaughtCount || 0) + 1;
           }
 
           const resultHtml = req.hasFraud

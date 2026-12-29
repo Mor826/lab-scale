@@ -637,19 +637,34 @@ window.LabEvents = {
       m.piTrust = Math.max(0, m.piTrust - 12);
       m.stats.totalRuleViolations = (m.stats.totalRuleViolations || 0) + 1;
       if (m.periodStats) m.periodStats.ruleViolations = (m.periodStats.ruleViolations || 0) + 1;
-      window.LabState.addLog(state, `💢 【厳重注意＆監視】${m.name}の虚偽報告を厳重注意！進捗を真値(${incident.trueProgress}%)へ強制修正し、3ヶ月間の毎朝ノート提出を命じた。`, 'danger');
+      let scNote = '';
+      if (incident.isScholarNoNote) {
+        m.hidden.social = Math.min(85, m.hidden.social + 8);
+        scNote = '（※研究者としての誇りに刺さり、以後ノート記載規律が改善した）';
+      }
+      window.LabState.addLog(state, `💢 【厳重注意＆監視】${m.name}の不備・虚偽報告を厳重注意！進捗を真値(${incident.trueProgress}%)へ強制修正し、3ヶ月間の毎朝ノート提出を命じた。${scNote}`, 'danger');
     } else if (choice === 'remove_theme') {
       if (th) th.memberIds = th.memberIds.filter(id => id !== m.id);
       m.themeId = null;
       m.motivation = Math.max(5, m.motivation - 14);
       m.stats.totalRuleViolations = (m.stats.totalRuleViolations || 0) + 1;
       if (m.periodStats) m.periodStats.ruleViolations = (m.periodStats.ruleViolations || 0) + 1;
-      window.LabState.addLog(state, `🔄 【担当解除】${m.name}を『${th ? th.title : ''}』の担当から外し、進捗を真値へ修正した。`, 'warn');
+      let scNote = '';
+      if (incident.isScholarNoNote) {
+        m.hidden.social = Math.min(85, m.hidden.social + 6);
+        scNote = '（※研究者としての誇りに刺さり、以後ノート記載規律が少し改善した）';
+      }
+      window.LabState.addLog(state, `🔄 【担当解除】${m.name}を『${th ? th.title : ''}』の担当から外し、進捗を真値へ修正した。${scNote}`, 'warn');
     } else {
       // ソフト是正
       m.motivation = Math.max(5, m.motivation - 5);
       if (m.periodStats) m.periodStats.piCare = (m.periodStats.piCare || 0) + 1;
-      window.LabState.addLog(state, `🤝 【ソフト是正】${m.name}と個別面談し進捗を真値へ修正。再発しないよう注意を促した。`, 'info');
+      let scNote = '';
+      if (incident.isScholarNoNote) {
+        m.hidden.social = Math.min(85, m.hidden.social + 5);
+        scNote = '（※「記録がなければ科学ではない」との説教が刺さり、ノート記載が少し改善した）';
+      }
+      window.LabState.addLog(state, `🤝 【ソフト是正】${m.name}と個別面談し進捗を真値へ修正。再発しないよう注意を促した。${scNote}`, 'info');
     }
   },
 
@@ -780,12 +795,19 @@ window.LabEvents = {
         fbHit = (gap < 0 && totalBalance <= 0) ? 1 : 0;
       }
 
-      if (fbHit === 1) {
+      const isScholarFraudHit = (fb === 'fraud' && fbHit === 1 && m.hidden.scholar >= 65);
+      const isScholarFraudFalse = (fb === 'fraud' && fbHit === -1 && m.hidden.scholar >= 65);
+      if (isScholarFraudHit) {
+        // 学者肌に研究不備・不正を突きつけると科学者としての誇りが折れ深いショックを受ける（ただしPIへの信頼は維持＆自省）
+        m.motivation = Math.max(5, m.motivation - 12);
+        m.piTrust = Math.min(100, m.piTrust + 4);
+        m.hidden.vanity = Math.max(15, m.hidden.vanity - 3);
+      } else if (fbHit === 1) {
         m.motivation = Math.min(100, m.motivation + 7);
         m.piTrust = Math.min(100, m.piTrust + 6);
       } else if (fbHit === -1) {
-        m.motivation = Math.max(5, m.motivation - 10);
-        m.piTrust = Math.max(0, m.piTrust - 10);
+        m.motivation = Math.max(5, m.motivation - (isScholarFraudFalse ? 20 : 10));
+        m.piTrust = Math.max(0, m.piTrust - (isScholarFraudFalse ? 25 : 10));
       }
 
       // 自己評価とのギャップ影響＆部下の面談リアクション（正論でもゴネるやつはゴネる！ただし研究不正未遂だけは反論権ゼロ）
@@ -802,14 +824,18 @@ window.LabEvents = {
         const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
         let reply = '';
         if (fb === 'fraud' && fbHit === 1) {
-          // 学者肌は絶対に反発せず完全沈黙。ただし社会人力極低＆見栄っ張り＆非学者だけは「前の部署では大丈夫だった」とヤバい言い訳をする
-          if (m.hidden.scholar < 50 && m.hidden.social < 38 && m.hidden.vanity >= 68) {
+          // 学者肌は科学者としてのプライドが折れて深いショックを受ける。社会人力極低＆見栄っ張り＆非学者だけは「前の部署では大丈夫だった」と言い訳
+          if (isScholarFraudHit) {
+            reply = '「……研究者として、一番やってはいけない不備を出してしまいました。返す言葉もありません……」（深いショックを受けている・自省）';
+          } else if (m.hidden.scholar < 50 && m.hidden.social < 38 && m.hidden.vanity >= 68) {
             reply = '「え、前の部署ではこれくらい普通に大丈夫でしたよ！？前の室長は何も言いませんでしたけど！？」（それ前の部署がヤバいやつ）';
           } else {
             reply = '「……返す言葉もありません。二度とこのようなことはしません……」（反論権ゼロ・完全沈黙）';
           }
         } else if (fb === 'fraud' && fbHit === -1) {
-          reply = '「は！？私は不正なんて一切していません！冤罪で評価を下げられるなら人事部に訴えますよ！？」（冤罪FBで激怒）';
+          reply = isScholarFraudFalse
+            ? '「……研究不正の濡れ衣だけは、科学者として絶対に受け入れられません。撤回してください。」（静かな激怒・PIへの信頼が冷え切った）'
+            : '「は！？私は不正なんて一切していません！冤罪で評価を下げられるなら人事部に訴えますよ！？」（冤罪FBで激怒）';
         } else if (fbHit === -1) {
           reply = `「は？事実と違くないですか！？ちゃんとエビデンス見て査定してください！」（的外れFBで激怒）`;
         } else if (m.hidden.vanity >= 65 || m.hidden.social < 38) {
