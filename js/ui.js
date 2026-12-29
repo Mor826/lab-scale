@@ -218,7 +218,38 @@ window.LabUI = {
     const activeMembers = window.LabState.getActiveMembers(state);
 
     let pickerHtml = '';
-    if (this.pendingActionKind === 'extra_budget' && freeSlots > 0) {
+    if (this.pendingActionKind === 'direct_research' && freeSlots > 0) {
+      const activeThemes = (state.themes || []).filter(t => t.status === 'active');
+      const focusBtns = [
+        { k: 'prop', label: '物性強化(外部分析-10万)' },
+        { k: 'proc', label: '加工強化(条件出-6万)' },
+        { k: 'cost', label: '原価削減(安価代替0万)' },
+        { k: 'dur',  label: '耐久強化(加速試験-8万)' }
+      ];
+      pickerHtml = `
+        <div class="target-picker">
+          <div class="palette-title">介入するテーマと重点スペックを選択（PIが購買・分析・処方変更を強制指示）</div>
+          ${activeThemes.length === 0
+            ? '<div class="slot-sub" style="margin:6px 0">進行中のテーマがありません。先に「🧪 テーマ」から立ち上げてください。</div>'
+            : `<div class="card-stack" style="margin-top:6px">${activeThemes.map(th => {
+                if (window.LabEvents && window.LabEvents.ensureThemeSpecs) window.LabEvents.ensureThemeSpecs(th);
+                return `
+                  <div class="card" style="padding:7px 8px">
+                    <div style="font-size:11.5px;font-weight:700;margin-bottom:5px">${window.LabUtils.escapeHtml(th.title)}</div>
+                    <div class="target-list">
+                      ${focusBtns.map(fb => {
+                        const sp = (th.specs || []).find(s => s.key === fb.k);
+                        const spName = sp ? sp.label : fb.label;
+                        return `<button class="target-chip" data-assign-target="${th.id}|${fb.k}">${window.LabUtils.escapeHtml(spName)}：${fb.label.slice(4)}</button>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                `;
+              }).join('')}</div>`}
+          <button class="btn-ghost btn-sm" style="margin-top:6px" data-cancel-pick="1">キャンセル</button>
+        </div>
+      `;
+    } else if (this.pendingActionKind === 'extra_budget' && freeSlots > 0) {
       pickerHtml = `
         <div class="target-picker">
           <div class="palette-title">東京本社へ提出する稟議理由（公約）を選択</div>
@@ -260,8 +291,12 @@ window.LabUI = {
           <span class="action-btn-desc">真の進捗・スペックと実験実態を暴く</span>
         </button>
         <button class="action-btn" data-pick-action="one_on_one" ${disabled}>
-          <span class="action-btn-title">💬 1on1面談</span>
-          <span class="action-btn-desc">モチベ回復＆方針微修正</span>
+          <span class="action-btn-title">💬 1on1面談・育成</span>
+          <span class="action-btn-desc">モチベ回復＆弱点の恒久的成長チャンス</span>
+        </button>
+        <button class="action-btn" data-pick-action="direct_research" ${disabled}>
+          <span class="action-btn-title">🧪 研究介入・スペック指示</span>
+          <span class="action-btn-desc">外部分析や安価代替を強制し狙い撃ちUP</span>
         </button>
         <button class="action-btn" data-pick-action="translate" ${disabled}>
           <span class="action-btn-title">📑 資料添削・通訳</span>
@@ -275,9 +310,9 @@ window.LabUI = {
           <span class="action-btn-title">🤝 顧客同行・仕様折衝</span>
           <span class="action-btn-desc">研究員同行で真スペック判明＆緩和</span>
         </button>
-        <button class="action-btn" data-pick-action="extra_budget" ${disabled}>
-          <span class="action-btn-title">💰 本社へ追加予算稟議</span>
-          <span class="action-btn-desc">DR/特許公約で特別予算(+50〜100万)</span>
+        <button class="action-btn" data-pick-action="extra_budget" style="grid-column:1 / -1" ${disabled}>
+          <span class="action-btn-title">💰 東京本社へ追加予算稟議</span>
+          <span class="action-btn-desc">DR/特許公約で特別予算(+50〜100万)をもぎ取る</span>
         </button>
       </div>
       ${pickerHtml}

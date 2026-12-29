@@ -286,11 +286,59 @@ window.LabSim = {
           }
         } else if (req.isEscapeTrip) {
           approvedEscapeMemberIds.add(m.id);
-          results.push(`✈️ 【出張承認】${m.name}の「${req.title}（${req.amount}万）」を承認（経理再鑑済）。`);
+          const th = m.themeId ? window.LabState.getThemeById(state, m.themeId) : null;
+          const tripRoll = m.hidden.skill + Math.floor(Math.random() * 40);
+          if (th && tripRoll >= 96) {
+            window.LabEvents.ensureThemeSpecs(th);
+            const unrev = (th.specs || []).find(s => !s.revealed);
+            if (unrev) unrev.revealed = true;
+            const propSp = (th.specs || []).find(s => s.key === 'prop');
+            if (propSp) { propSp.current = Math.min(115, propSp.current + 4); propSp.claimed = Math.max(propSp.claimed, Math.round(propSp.current)); }
+            results.push(`✈️ 【出張報告書・思わぬ収穫！】${m.name}の「${req.title}（${req.amount}万）」は展示会で顧客・競合の有益情報をキャッチ！${unrev ? `『${unrev.label}』の真スペックが判明＆` : ''}物性+4！`);
+          } else {
+            results.push(`✈️ 【出張報告書】${m.name}の「${req.title}（${req.amount}万）」を承認したが、報告書は「大変勉強になりました（3行）」のみだった…（進捗+0%）。`);
+          }
+        } else if (req.kind === 'outsource') {
+          const th = m.themeId ? window.LabState.getThemeById(state, m.themeId) : null;
+          if (th) {
+            window.LabEvents.ensureThemeSpecs(th);
+            const propSp = (th.specs || []).find(s => s.key === 'prop');
+            const durSp = (th.specs || []).find(s => s.key === 'dur');
+            const costSp = (th.specs || []).find(s => s.key === 'cost');
+            const roll = m.hidden.skill + Math.floor(Math.random() * 45);
+            if (roll >= 98) {
+              th.trueProgress = Math.min(100, th.trueProgress + 10);
+              if (propSp) { propSp.current = Math.min(115, propSp.current + 10); propSp.claimed = Math.max(propSp.claimed, Math.round(propSp.current)); }
+              if (durSp)  { durSp.current  = Math.min(115, durSp.current  + 8);  durSp.claimed  = Math.max(durSp.claimed,  Math.round(durSp.current)); }
+              if (costSp) { costSp.current = Math.max(5, costSp.current - 4); costSp.claimed = Math.min(costSp.claimed, Math.round(costSp.current)); }
+              results.push(`🌟 【高額分析・大ヒット！】${m.name}の「${req.title}（${req.amount}万）」で決定的メカニズムが判明！物性+10・耐久+8・進捗+10%（コスト-4）！`);
+            } else if (roll >= 68) {
+              th.trueProgress = Math.min(100, th.trueProgress + 6);
+              if (propSp) { propSp.current = Math.min(115, propSp.current + 5); propSp.claimed = Math.max(propSp.claimed, Math.round(propSp.current)); }
+              if (durSp)  { durSp.current  = Math.min(115, durSp.current  + 4); durSp.claimed  = Math.max(durSp.claimed,  Math.round(durSp.current)); }
+              if (costSp) { costSp.current = Math.max(5, costSp.current - 3); costSp.claimed = Math.min(costSp.claimed, Math.round(costSp.current)); }
+              results.push(`✅ 【高額外注・活用報告】${m.name}の「${req.title}（${req.amount}万）」で相応のデータが得られた（物性+5・耐久+4・進捗+6% / コスト-3）。`);
+            } else {
+              th.trueProgress = Math.min(100, th.trueProgress + 2);
+              if (costSp) { costSp.current = Math.max(5, costSp.current - 5); costSp.claimed = Math.min(costSp.claimed, Math.round(costSp.current)); }
+              results.push(`💸 【高額外注・空振り】${m.name}の「${req.title}（${req.amount}万）」は「綺麗な図が撮れただけ」で実用データに結び付かなかった…（進捗+2% / コスト-5）。`);
+            }
+          } else {
+            results.push(`✅ 【購買・外注承認】${m.name}の「${req.title}（${req.amount}万）」を承認した。`);
+          }
         } else {
           const th = m.themeId ? window.LabState.getThemeById(state, m.themeId) : null;
-          if (th && req.progressBonus > 0) th.trueProgress = Math.min(100, th.trueProgress + req.progressBonus);
-          results.push(`✅ 【購買承認】${m.name}の「${req.title}（${req.amount}万）」を承認（経理再鑑済）。`);
+          if (th) {
+            window.LabEvents.ensureThemeSpecs(th);
+            if (req.progressBonus > 0) th.trueProgress = Math.min(100, th.trueProgress + req.progressBonus);
+            const procSp = (th.specs || []).find(s => s.key === 'proc');
+            const durSp  = (th.specs || []).find(s => s.key === 'dur');
+            if (procSp) { procSp.current = Math.min(115, procSp.current + 4); procSp.claimed = Math.max(procSp.claimed, Math.round(procSp.current)); }
+            if (durSp)  { durSp.current  = Math.min(115, durSp.current  + 4); durSp.claimed  = Math.max(durSp.claimed,  Math.round(durSp.current)); }
+            results.push(`✅ 【購買活用報告】${m.name}の「${req.title}（${req.amount}万）」で処方と再現性評価が進展（加工+4・耐久+4・進捗+${req.progressBonus}%）。`);
+          } else {
+            results.push(`✅ 【購買承認】${m.name}の「${req.title}（${req.amount}万）」を承認（経理再鑑済）。`);
+          }
         }
       } else {
         if (req.kind === 'publication' && req.verified && req.hasFraud) {
@@ -393,7 +441,77 @@ window.LabSim = {
           theme.mustFit = Math.min(100, theme.mustFit + 8);
           theme.scaleScore = Math.min(100, theme.scaleScore + 6);
         }
-        results.push(`💬 【1on1面談】${m.name}と対話。モチベ回復＆テーマ方針を事業ニーズ側へ微修正した。`);
+        // 1on1育成・成長判定（社会人30年のうちの3年間：「少しマシになったな」程度の渋い成長・1人最大4回まで）
+        const growCount = m.growthCount || 0;
+        const growProb = Math.max(0.18, Math.min(0.42, 0.22 + ((m.piTrust || 50) - 50) * 0.004));
+        if (growCount < 4 && Math.random() < growProb) {
+          const h = m.hidden;
+          m.growthCount = growCount + 1;
+          let growMsg = '';
+          if (h.deskBound >= 55) {
+            const d = 3 + Math.floor(Math.random() * 2); // 3〜4
+            h.deskBound = Math.max(25, h.deskBound - d);
+            growMsg = '「まずは1条件だけでも試してみます」と少しだけ実験台に立つ頻度が増えた（実験嫌いが微改善）。';
+          } else if (h.vanity >= 55) {
+            const d = 3 + Math.floor(Math.random() * 2); // 3〜4
+            h.vanity = Math.max(25, h.vanity - d);
+            growMsg = '背伸びしすぎず、悪いデータも以前より素直に相談してくれるようになった（過大申告癖が微改善）。';
+          } else if (h.social < 58) {
+            const d = 3 + Math.floor(Math.random() * 2); // 3〜4
+            h.social = Math.min(85, h.social + d);
+            growMsg = 'ぎこちないながらも決裁ルールや報連相を意識するようになってきた（社会人力が微増）。';
+          } else if (h.spender >= 60) {
+            const d = 3 + Math.floor(Math.random() * 2); // 3〜4
+            h.spender = Math.max(30, h.spender - d);
+            growMsg = '見積書の金額を少しは気にするようになってきた（浪費癖が微改善）。';
+          } else {
+            const d = 2 + Math.floor(Math.random() * 2); // 2〜3
+            h.skill = Math.min(96, h.skill + d);
+            growMsg = '対話を通じて実験の勘所が少しずつ磨かれてきている（地力が微増）。';
+          }
+          results.push(`🌱 【1on1・ささやかな成長】${m.name}と対話。モチベ回復に加え、${growMsg}`);
+        } else {
+          results.push(`💬 【1on1面談】${m.name}と対話。モチベ回復＆テーマ方針を事業ニーズ側へ微修正した。`);
+        }
+      } else if (slot.kind === 'direct_research' && slot.targetId) {
+        // PIの研究介入・重点スペック強制指示（targetId: "themeId|specKey"）
+        const [tid, focusKey] = String(slot.targetId).split('|');
+        const theme = window.LabState.getThemeById(state, tid);
+        if (!theme || theme.status !== 'active') {
+          results.push(`🧪 【研究介入】対象テーマが既に終了していたため指示を見送った。`);
+          return;
+        }
+        window.LabEvents.ensureThemeSpecs(theme);
+        const cfgMap = {
+          prop: { cost: 10, boost: 11, prog: 5, label: '高純度検証・外部分析の強制指示', note: '物性+11・進捗+5%（コスト-2 / 費用10万）' },
+          proc: { cost: 6,  boost: 11, prog: 4, label: '加工条件・ロット評価の強制指示', note: '加工+11・量産適性+8・進捗+4%（費用6万）' },
+          cost: { cost: 0,  boost: 12, prog: 2, label: '安価代替原料・工程簡素化の強制指示', note: 'コスト+12・事業適合+6（費用0万）' },
+          dur:  { cost: 8,  boost: 11, prog: 4, label: '加速劣化・3ロット再現試験の強制指示', note: '耐久+11・進捗+4%（費用8万）' }
+        };
+        const cfg = cfgMap[focusKey] || cfgMap.prop;
+        state.budget -= cfg.cost;
+        approvalSpend += cfg.cost;
+        theme.trueProgress = Math.min(100, theme.trueProgress + cfg.prog);
+        const sp = (theme.specs || []).find(s => s.key === focusKey);
+        if (sp) {
+          sp.current = Math.min(115, sp.current + cfg.boost);
+          sp.claimed = Math.max(sp.claimed, Math.round(sp.current));
+        }
+        if (focusKey === 'prop') {
+          const cSp = (theme.specs || []).find(s => s.key === 'cost');
+          if (cSp) { cSp.current = Math.max(5, cSp.current - 2); cSp.claimed = Math.min(cSp.claimed, Math.round(cSp.current)); }
+        } else if (focusKey === 'proc') {
+          theme.scaleScore = Math.min(100, theme.scaleScore + 8);
+        } else if (focusKey === 'cost') {
+          theme.mustFit = Math.min(100, theme.mustFit + 6);
+        }
+        theme.memberIds.forEach(mid => {
+          const mm = window.LabState.getMemberById(state, mid);
+          if (mm && !mm.resigned && (mm.piTrust || 50) < 65) {
+            mm.motivation = Math.max(5, mm.motivation - 3);
+          }
+        });
+        results.push(`🧪 【研究介入】『${theme.title}』へ「${cfg.label}」を発令！${sp ? `「${sp.label}」が大幅伸長` : ''}（${cfg.note}）。`);
       } else if (slot.kind === 'translate' && slot.targetId) {
         const m = window.LabState.getMemberById(state, slot.targetId);
         if (!m || m.resigned) return;
@@ -1125,10 +1243,11 @@ window.LabSim = {
       if (member.speechClips.length > 3) member.speechClips.length = 3;
     };
 
-    // 1. 発表者の報告
+    // 1. 発表者の報告（毎朝ノート監視中は「実験してない」扱いにしない）
+    const isSusBench = (target.gap >= 12) || (p.hidden.deskBound >= 65 && !(p.watchMonths > 0));
     if (p.hidden.social < 38) {
       addLine(p, `（生のNMRスペクトルと8ptの文字がびっしり並んだスライドを無言で投影）「……『${th.title.slice(0, 12)}…』、以上です。」`, 'warn');
-    } else if (target.gap >= 12 || p.hidden.deskBound >= 65) {
+    } else if (isSusBench) {
       addLine(p, `「『${th.title.slice(0, 12)}…』は進捗${Math.round(th.claimedProgress)}%です！先行調査とスライド整理を中心に、全体として極めて順調です！」`, 'info');
     } else if (p.hidden.scholar >= 68) {
       addLine(p, `「量産コストは一旦置いていますが、副生成物の結晶構造が非常に面白く、まず論文を仕上げたいと考えています！」`, 'info');
@@ -1143,7 +1262,7 @@ window.LabSim = {
     // 2. 同僚1人目からの鋭いツッコミ ＋ 3. 発表者の反論・言い訳・マウント返し（バチバチのラリー！）
     const c1 = peers[0];
     if (c1) {
-      if (target.gap >= 12 || p.hidden.deskBound >= 65) {
+      if (isSusBench) {
         if (c1.hidden.scholar >= 60 || c1.attrs.role === '物性・分析系') {
           addLine(c1, `「……${p.name}さん、そのグラフの再現性データ（n数）と誤差棒が抜けていませんか？生データを見せてもらえます？」`, 'danger');
           addLine(p, `「あ、いや、生データは今整理中でして！傾向としてはもう8割方見えているんですよ、細かいところに拘りすぎでは？」`, 'warn');
@@ -1180,7 +1299,7 @@ window.LabSim = {
         addLine(c2, `「${p.attrs.role === '合成系' ? 'サンプルを回してもらえれば、うちの分析装置で優先的に測りますよ。' : '分析条件が決まれば、こちらで合成処方を微調整しますよ。'}」`, 'good');
       } else if (c2.hidden.social < 38) {
         addLine(c2, `「（パソコン画面を見たまま無言で頷き、一言も発さずに会議を終えた）」`, 'info');
-      } else if (target.gap >= 12 || p.hidden.deskBound >= 65) {
+      } else if (isSusBench) {
         addLine(c2, `「（小声で）……あいつ、室長がいる日に限って出張で逃げてないか？」`, 'warn');
       } else {
         addLine(c2, `「（場の空気を察しつつ）……と、とにかく特許出願のタイミングだけ知財部と早めに握っておきましょうか。」`, 'info');
@@ -1228,8 +1347,8 @@ window.LabSim = {
       }
     });
 
-    // 2. 出張逃げ・実験嫌いへの同僚の陰口
-    const bluffer = active.find(m => m.hidden.deskBound >= 65);
+    // 2. 出張逃げ・実験嫌いへの同僚の陰口（毎朝ノート監視中のメンバーは毎日実験台に立っているので除外！）
+    const bluffer = active.find(m => m.hidden.deskBound >= 65 && !(m.watchMonths > 0));
     const worker = active.find(m => m.id !== (bluffer && bluffer.id) && m.hidden.deskBound < 45);
     if (bluffer && worker) {
       candidates.push({

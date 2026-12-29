@@ -1191,9 +1191,24 @@ window.LabApp = {
         return;
       }
 
-      // 対象研究員または稟議理由をスケジュール枠へ割当
+      // 対象研究員または稟議理由・研究介入をスケジュール枠へ割当
       if (t.dataset.assignTarget) {
         const slot = this.state.schedule.find(s => !s.locked && s.kind === 'free');
+        if (slot && window.LabUI.pendingActionKind === 'direct_research') {
+          const [tid, focusKey] = t.dataset.assignTarget.split('|');
+          const th = window.LabState.getThemeById(this.state, tid);
+          const fLabels = { prop: '物性強化(外部分析10万)', proc: '加工強化(条件出6万)', cost: '原価削減(代替0万)', dur: '耐久強化(加速8万)' };
+          if (th && fLabels[focusKey]) {
+            slot.kind = 'direct_research';
+            slot.targetId = t.dataset.assignTarget;
+            slot.title = `🧪 研究介入：${th.title.slice(0, 11)}…`;
+            slot.sub = `重点指示：${fLabels[focusKey]}`;
+            window.LabUI.pendingActionKind = null;
+            window.LabAudio.click();
+            window.LabUI.renderSchedule(this.state);
+          }
+          return;
+        }
         if (slot && window.LabUI.pendingActionKind === 'extra_budget') {
           const reasonMap = {
             dr:     { title: '💰 追加予算稟議（公約:DR開催）', sub: '3ヶ月以内の製品化会議上程を約束' },
