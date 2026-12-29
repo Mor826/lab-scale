@@ -183,6 +183,7 @@ window.LabSim = {
     const results = [];
     const caughtIncidents = [];
     const caughtMemberIds = new Set(); // 同一研究員への月2回視察による重複摘発ポップアップ防止
+    const directedThemeIds = new Set(); // 同一テーマへの研究介入は月1回まで
     // 週順に関わらず会議欠席フラグを事前判定（第3週の欠席が第2週の視察にも効くように）
     const skippedMeeting = state.schedule.some(s => s.skipped);
 
@@ -229,7 +230,9 @@ window.LabSim = {
               results.push(`📝 【社内報告書】${m.name}の社内技術報告が受理された（社内業務・信頼 +1 / KPI対象外）。${rewriteNote}`);
             }
           } else {
-            // 捏造・データ不備・知財漏洩のまま通してしまった！
+            // 捏造・データ不備・知財漏洩のまま通してしまった！（査定FBの冤罪判定防止のため caughtCount / totalCaughtCount も記録）
+            m.stats.totalCaughtCount = (m.stats.totalCaughtCount || 0) + 1;
+            if (m.periodStats) m.periodStats.caughtCount = (m.periodStats.caughtCount || 0) + (req.isHardFraud ? 2 : 1);
             if (req.pubTier === 'paper' && req.isHardFraud) {
               // 査読誌へのガチ捏造発覚：論文撤回・懲戒解雇・学位取消調査・出身大学採用ルート凍結！
               state.trust = Math.max(0, state.trust - 40);
@@ -478,18 +481,32 @@ window.LabSim = {
           results.push(`💬 【1on1面談】${m.name}と対話。モチベ回復＆テーマ方針を事業ニーズ側へ微修正した。`);
         }
       } else if (slot.kind === 'direct_research' && slot.targetId) {
-        // PIの研究介入・重点スペック強制指示（targetId: "themeId|specKey"）
+        // PIの研究介入・重点スペック強制指示（targetId: "themeId|specKey"、同一テーマ月1回まで）
         const [tid, focusKey] = String(slot.targetId).split('|');
         const theme = window.LabState.getThemeById(state, tid);
+        if (state.safetyStanddown) {
+          results.push(`🧪 【研究介入・見送り】労災に伴う安全活動月間中のため、研究介入は実施できなかった。`);
+          return;
+        }
         if (!theme || theme.status !== 'active') {
           results.push(`🧪 【研究介入】対象テーマが既に終了していたため指示を見送った。`);
           return;
         }
+        const activeAssigned = (theme.memberIds || []).map(mid => window.LabState.getMemberById(state, mid)).filter(mm => mm && !mm.resigned);
+        if (activeAssigned.length === 0) {
+          results.push(`🧪 【研究介入・見送り】『${theme.title}』は担当者が不在のため介入できなかった。`);
+          return;
+        }
+        if (directedThemeIds.has(theme.id)) {
+          results.push(`🧪 【研究介入・上限】『${theme.title}』への研究介入は月1回までのため、2回目の指示は見送られた。`);
+          return;
+        }
+        directedThemeIds.add(theme.id);
         window.LabEvents.ensureThemeSpecs(theme);
         const cfgMap = {
           prop: { cost: 10, boost: 11, prog: 5, label: '高純度検証・外部分析の強制指示', note: '物性+11・進捗+5%（コスト-2 / 費用10万）' },
           proc: { cost: 6,  boost: 11, prog: 4, label: '加工条件・ロット評価の強制指示', note: '加工+11・量産適性+8・進捗+4%（費用6万）' },
-          cost: { cost: 0,  boost: 12, prog: 2, label: '安価代替原料・工程簡素化の強制指示', note: 'コスト+12・事業適合+6（費用0万）' },
+          cost: { cost: 0,  boost: 10, prog: 2, label: '安価代替原料・工程簡素化の強制指示', note: 'コスト+10・事業適合+6 / 副作用:物性-12・耐久-8（費用0万）' },
           dur:  { cost: 8,  boost: 11, prog: 4, label: '加速劣化・3ロット再現試験の強制指示', note: '耐久+11・進捗+4%（費用8万）' }
         };
         const cfg = cfgMap[focusKey] || cfgMap.prop;
@@ -507,15 +524,19 @@ window.LabSim = {
         } else if (focusKey === 'proc') {
           theme.scaleScore = Math.min(100, theme.scaleScore + 8);
         } else if (focusKey === 'cost') {
+          // 安価代替のリアルなトレードオフ：コスト+10に対し、物性-12・耐久-8（合計2倍の性能低下）
           theme.mustFit = Math.min(100, theme.mustFit + 6);
+          const pSp = (theme.specs || []).find(s => s.key === 'prop');
+          const dSp = (theme.specs || []).find(s => s.key === 'dur');
+          if (pSp) { pSp.current = Math.max(5, pSp.current - 12); pSp.claimed = Math.min(pSp.claimed, Math.round(pSp.current)); }
+          if (dSp) { dSp.current = Math.max(5, dSp.current - 8);  dSp.claimed = Math.min(dSp.claimed, Math.round(dSp.current)); }
         }
-        theme.memberIds.forEach(mid => {
-          const mm = window.LabState.getMemberById(state, mid);
-          if (mm && !mm.resigned && (mm.piTrust || 50) < 65) {
+        activeAssigned.forEach(mm => {
+          if ((mm.piTrust || 50) < 65) {
             mm.motivation = Math.max(5, mm.motivation - 3);
           }
         });
-        results.push(`🧪 【研究介入】『${theme.title}』へ「${cfg.label}」を発令！${sp ? `「${sp.label}」が大幅伸長` : ''}（${cfg.note}）。`);
+        results.push(`🧪 【研究介入】『${theme.title}』へ「${cfg.label}」を発令！${sp ? `「${sp.label}」が伸長` : ''}（${cfg.note}）。`);
       } else if (slot.kind === 'translate' && slot.targetId) {
         const m = window.LabState.getMemberById(state, slot.targetId);
         if (!m || m.resigned) return;
@@ -530,6 +551,7 @@ window.LabSim = {
       } else if (slot.kind === 'factory') {
         state.factoryRel = Math.min(100, state.factoryRel + 12);
         state.trust = Math.min(100, state.trust + 4);
+        const diagNotes = [];
         state.themes.filter(t => t.status === 'active').forEach(t => {
           t.scaleScore = Math.min(100, t.scaleScore + 6);
           if (Array.isArray(t.specs)) {
@@ -539,8 +561,44 @@ window.LabSim = {
               procSpec.claimed = Math.max(procSpec.claimed, Math.round(procSpec.current));
             }
           }
+          // 2段階「工場診断」：中盤(40〜69%)＝工場課長の勘（ファジー表現）／終盤(70%〜)＝パイロット試作の定量数値開示
+          if (t.trueProgress >= 40) {
+            const mems = (t.memberIds || []).map(id => window.LabState.getMemberById(state, id)).filter(m => m && !m.resigned);
+            const pairReady = mems.length >= 2 && (t.pairMonths || 0) >= 2;
+            const effMems = pairReady ? mems : mems.slice(0, 1);
+            const hasEng = effMems.some(m => m.attrs.faculty === '工学部');
+            const scalePower = Math.round(t.scaleScore * 0.6 + state.factoryRel * 0.45 + (pairReady ? 12 : 0) + (hasEng ? 8 : 0));
+            const lotRisk = !hasEng && !t.lotMarginImposed && t.scaleScore < 85;
+            if (t.trueProgress >= 70) {
+              const tier = scalePower >= 82 ? '◎ 利益1.15倍圏内' : (scalePower >= 58 ? '○ 突破圏内(0.9倍)' : '🚨 釜詰まり危険(合格58)');
+              t.factoryDiag = {
+                level: 'exact',
+                turn: state.turn,
+                scaleScore: Math.round(t.scaleScore),
+                scalePower,
+                tier,
+                lotRisk
+              };
+              diagNotes.push(`『${t.title.slice(0, 10)}…』パイロット診断：量産適性${Math.round(t.scaleScore)}／工場試作評価${scalePower}(${tier})${lotRisk ? '⚠️単一ロット注意' : ''}`);
+            } else {
+              const fuzzyText = scalePower >= 82
+                ? '「筋がいいね、これなら既存ラインで素直に回りそうだ」'
+                : (scalePower >= 58
+                  ? '「まあ釜には乗りそうだが、歩留まりはギリギリかもしれんぞ」'
+                  : '「この処方、パイロット釜に入れたら発熱・ゲル化して詰まる匂いがするぞ…」');
+              t.factoryDiag = {
+                level: 'fuzzy',
+                turn: state.turn,
+                fuzzyText,
+                tone: scalePower >= 82 ? 'ok' : (scalePower >= 58 ? 'warn' : 'danger'),
+                lotRisk
+              };
+              diagNotes.push(`『${t.title.slice(0, 10)}…』工場課長の勘：${fuzzyText}${lotRisk ? '（工業用原料でブレるかも）' : ''}`);
+            }
+          }
         });
-        results.push(`🏭 【工場立ち上げ支援・根回し】製造現場へ出張し試作立ち上げを支援！工場友好+12・信頼+4・全テーマ量産適性+6＆加工スペック+8。`);
+        const diagSuffix = diagNotes.length > 0 ? ` 【工場診断】${diagNotes.join(' ／ ')}` : '（※進捗40%以上のテーマがあると工場診断が開示されます）';
+        results.push(`🏭 【工場立ち上げ支援・根回し】製造現場へ出張し試作立ち上げを支援！工場友好+12（現在${state.factoryRel}）・信頼+4・全テーマ量産適性+6＆加工+8。${diagSuffix}`);
       } else if (slot.kind === 'customer_visit' && slot.targetId) {
         const m = window.LabState.getMemberById(state, slot.targetId);
         if (!m || m.resigned) return;
@@ -550,6 +608,7 @@ window.LabSim = {
           return;
         }
         window.LabEvents.ensureThemeSpecs(theme);
+        theme.visitedCustomer = true; // 技術者が先方へ訪問済み（未訪問だと最終コンペで大幅マイナス）
         const h = m.hidden;
         const caseLabels = { solid: '本命案件（ガチ引き合い）', drift: '営業の伝言ズレ（評価軸違い）', vapor: '営業の空中戦（口約束・超難関）' };
         if (h.social >= 65) {
@@ -734,7 +793,7 @@ window.LabSim = {
         state.budget -= totalCost;
         benchSpend += totalCost;
         m.stats.totalSpend += totalCost;
-        if (!m.periodStats) m.periodStats = { spend: 0, papers: 0, conferences: 0, drCount: 0, drPassCount: 0, ruleViolations: 0 };
+        if (!m.periodStats) m.periodStats = { spend: 0, papers: 0, conferences: 0, patents: 0, drCount: 0, drPassCount: 0, subContrib: 0, ruleViolations: 0, piCare: 0, caughtCount: 0 };
         m.periodStats.spend += totalCost;
 
         // 真の進捗寄与（倹約令中は試薬節約・使い回しで進捗-15%＆士気低下）
@@ -1147,12 +1206,15 @@ window.LabSim = {
     if (state.trust <= 0 || state.turn > C.TOTAL_MONTHS) {
       state.gameOver = true;
       state.ending = window.LabEvents.resolveEnding(state);
-      return { gameOver: true, recruited, triggerEval: false, bizDemand: null, hqEvent: null, caughtIncidents: [], warNotice: null, accidentEvent: null };
+      return { gameOver: true, recruited, triggerEval: false, bizDemand: null, hqEvent: null, dueCompeThemes: [], caughtIncidents: [], warNotice: null, accidentEvent: null };
     }
 
     // 次月のスケジュール＆購買/出張申請トレイを生成
     window.LabState.buildMonthlySchedule(state);
     this.generateApprovalRequests(state);
+
+    // 顧客都合の日程が到来した「最終顧客コンペ」対象テーマ（月の始まりに営業部長から大型招集！）
+    const dueCompeThemes = state.themes.filter(t => t.status === 'active' && t.compePending && state.turn >= (t.compeTurn || 0));
 
     // 半期査定（9月・3月の終了後＝ターン7, 13, 19, 25, 31）
     const triggerEval = (state.turn > 1 && (state.turn - 1) % 6 === 0);
@@ -1202,7 +1264,7 @@ window.LabSim = {
       bizDemand = list[Math.floor(Math.random() * list.length)];
     }
 
-    return { gameOver: false, recruited, triggerEval, bizDemand, hqEvent, caughtIncidents, warNotice, accidentEvent };
+    return { gameOver: false, recruited, triggerEval, bizDemand, hqEvent, dueCompeThemes, caughtIncidents, warNotice, accidentEvent };
   },
 
   // 研究員同士の「月報会（進捗報告会）」掛け合い議事録を生成

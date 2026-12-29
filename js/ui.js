@@ -107,6 +107,7 @@ window.LabUI = {
           <span class="badge ${launchedNow >= launchGoal ? 'ok' : ''}">事業化(顧客採用) ${launchedNow}/${launchGoal}</span>
           <span class="badge ${patNow >= kpi.patents ? 'ok' : ''}">特許出願 ${patNow}/${kpi.patents}</span>
           <span class="badge ${pubNow >= kpi.pubs ? 'ok' : ''}" title="国内学会+1pt / 国際会議+2pt / 査読論文+3pt / 社内報告0pt">対外発表 ${pubNow}/${kpi.pubs}pt</span>
+          <span class="badge ${state.factoryRel >= 80 ? 'ok' : (state.factoryRel < 35 ? 'danger' : 'muted')}" title="高いほど加工スペックが伸び、DR時の工場突破力＆利益1.15倍ボーナスに寄与">🏭 工場友好 ${state.factoryRel}</span>
         </div>
         ${deficitWarn}
         ${standdownWarn}
@@ -195,7 +196,7 @@ window.LabUI = {
     slotsEl.innerHTML = state.schedule.map((s, idx) => {
       const cls = s.locked ? 'locked' : (s.kind !== 'free' ? 'assigned' : '');
       let rightBtn = '';
-      if (s.locked && s.kind !== 'apology' && s.kind !== 'verify_pub') {
+      if (s.locked && s.kind !== 'apology' && s.kind !== 'verify_pub' && s.kind !== 'final_compe') {
         rightBtn = `<button class="btn-ghost btn-sm" data-skip-slot="${idx}" title="信頼-7と引き換えに空き枠へ変換">欠席する</button>`;
       } else if (!s.locked && s.kind !== 'free') {
         rightBtn = `<button class="btn-ghost btn-sm" data-clear-slot="${idx}">取消</button>`;
@@ -220,32 +221,42 @@ window.LabUI = {
     let pickerHtml = '';
     if (this.pendingActionKind === 'direct_research' && freeSlots > 0) {
       const activeThemes = (state.themes || []).filter(t => t.status === 'active');
+      const alreadyDirectedIds = new Set(
+        (state.schedule || [])
+          .filter(s => s.kind === 'direct_research' && s.targetId)
+          .map(s => String(s.targetId).split('|')[0])
+      );
       const focusBtns = [
         { k: 'prop', label: '物性強化(外部分析-10万)' },
         { k: 'proc', label: '加工強化(条件出-6万)' },
-        { k: 'cost', label: '原価削減(安価代替0万)' },
+        { k: 'cost', label: '原価削減(0万/物性-12・耐久-8)' },
         { k: 'dur',  label: '耐久強化(加速試験-8万)' }
       ];
       pickerHtml = `
         <div class="target-picker">
-          <div class="palette-title">介入するテーマと重点スペックを選択（PIが購買・分析・処方変更を強制指示）</div>
-          ${activeThemes.length === 0
-            ? '<div class="slot-sub" style="margin:6px 0">進行中のテーマがありません。先に「🧪 テーマ」から立ち上げてください。</div>'
-            : `<div class="card-stack" style="margin-top:6px">${activeThemes.map(th => {
-                if (window.LabEvents && window.LabEvents.ensureThemeSpecs) window.LabEvents.ensureThemeSpecs(th);
-                return `
-                  <div class="card" style="padding:7px 8px">
-                    <div style="font-size:11.5px;font-weight:700;margin-bottom:5px">${window.LabUtils.escapeHtml(th.title)}</div>
-                    <div class="target-list">
-                      ${focusBtns.map(fb => {
-                        const sp = (th.specs || []).find(s => s.key === fb.k);
-                        const spName = sp ? sp.label : fb.label;
-                        return `<button class="target-chip" data-assign-target="${th.id}|${fb.k}">${window.LabUtils.escapeHtml(spName)}：${fb.label.slice(4)}</button>`;
-                      }).join('')}
+          <div class="palette-title">介入するテーマと重点スペックを選択（同一テーマ月1回まで）</div>
+          ${state.safetyStanddown
+            ? '<div class="slot-sub" style="margin:6px 0;color:#b91c1c">🦺 労災に伴う安全活動月間中のため、今月は研究介入できません。</div>'
+            : (activeThemes.length === 0
+              ? '<div class="slot-sub" style="margin:6px 0">進行中のテーマがありません。先に「🧪 テーマ」から立ち上げてください。</div>'
+              : `<div class="card-stack" style="margin-top:6px">${activeThemes.map(th => {
+                  if (window.LabEvents && window.LabEvents.ensureThemeSpecs) window.LabEvents.ensureThemeSpecs(th);
+                  const noMember = (th.memberIds || []).filter(mid => { const mm = window.LabState.getMemberById(state, mid); return mm && !mm.resigned; }).length === 0;
+                  const doneMonth = alreadyDirectedIds.has(th.id);
+                  const lockNote = noMember ? '（担当者不在のため介入不可）' : (doneMonth ? '（今月介入設定済・月1回まで）' : '');
+                  return `
+                    <div class="card" style="padding:7px 8px;${(noMember || doneMonth) ? 'opacity:0.55' : ''}">
+                      <div style="font-size:11.5px;font-weight:700;margin-bottom:5px">${window.LabUtils.escapeHtml(th.title)} <span style="font-size:10.5px;color:#b91c1c">${lockNote}</span></div>
+                      <div class="target-list">
+                        ${focusBtns.map(fb => {
+                          const sp = (th.specs || []).find(s => s.key === fb.k);
+                          const spName = sp ? sp.label : fb.label;
+                          return `<button class="target-chip" data-assign-target="${th.id}|${fb.k}" ${(noMember || doneMonth) ? 'disabled' : ''}>${window.LabUtils.escapeHtml(spName)}：${fb.label.slice(4)}</button>`;
+                        }).join('')}
+                      </div>
                     </div>
-                  </div>
-                `;
-              }).join('')}</div>`}
+                  `;
+                }).join('')}</div>`)}
           <button class="btn-ghost btn-sm" style="margin-top:6px" data-cancel-pick="1">キャンセル</button>
         </div>
       `;
@@ -304,7 +315,7 @@ window.LabUI = {
         </button>
         <button class="action-btn" data-pick-action="factory" ${disabled}>
           <span class="action-btn-title">🏭 工場立ち上げ支援</span>
-          <span class="action-btn-desc">工場出張で加工スペック＆友好UP</span>
+          <span class="action-btn-desc">全テーマ加工＆友好UP＋中盤〜終盤の量産診断</span>
         </button>
         <button class="action-btn" data-pick-action="customer_visit" ${disabled}>
           <span class="action-btn-title">🤝 顧客同行・仕様折衝</span>
@@ -426,11 +437,14 @@ window.LabUI = {
         else if (t.customerCase === 'drift') caseBadge = '<span class="badge warn">⚠️ 営業伝言ズレ</span>';
         else if (t.customerCase === 'vapor') caseBadge = '<span class="badge danger">💨 営業の空中戦</span>';
       }
+      const visitBadge = t.visitedCustomer
+        ? `<span class="badge ok">🤝訪問済(関心${Math.round(t.customerInterest || 30)})</span>`
+        : `<span class="badge warn" title="未訪問のまま最終コンペへ進むと勝率-28%">⚠️客先未訪問</span>`;
       const specsHtml = Array.isArray(t.specs) ? `
         <div class="spec-box">
           <div class="spec-head">
-            <span>📋 顧客要求スペック（採用条件：全4項目クリア）</span>
-            <span>${caseBadge}</span>
+            <span>📋 顧客要求スペック（全4項目）</span>
+            <span>${visitBadge} ${caseBadge}</span>
           </div>
           <div class="spec-grid">
             ${t.specs.map(sp => {
@@ -453,10 +467,26 @@ window.LabUI = {
         </div>
       ` : '';
 
+      // 工場診断バッジ（中盤ファジー／終盤パイロット定量診断）
+      let factoryDiagHtml = '';
+      if (t.factoryDiag) {
+        const fd = t.factoryDiag;
+        const lotWarn = fd.lotRisk && !t.lotMarginImposed
+          ? ' <span class="badge warn">⚠️単一ロット注意</span>'
+          : (t.lotMarginImposed ? ' <span class="badge ok">品質マージン適用済</span>' : '');
+        if (fd.level === 'exact') {
+          factoryDiagHtml = `<div class="compat-note"><span class="badge ${fd.scalePower >= 82 ? 'ok' : (fd.scalePower >= 58 ? 'warn' : 'danger')}">🏭 パイロット診断</span> 量産適性 <strong>${fd.scaleScore}</strong> ／ 工場試作評価 <strong>${fd.scalePower}</strong>（${fd.tier}）${lotWarn}</div>`;
+        } else {
+          factoryDiagHtml = `<div class="compat-note"><span class="badge ${fd.tone || 'muted'}">🏭 工場課長の勘</span> ${window.LabUtils.escapeHtml(fd.fuzzyText)}${lotWarn}</div>`;
+        }
+      } else if (t.lotMarginImposed) {
+        factoryDiagHtml = `<div class="compat-note"><span class="badge ok">🏭 品質マージン適用済</span> 単一ロットブレ分の目標上方修正を受け入れ済み</div>`;
+      }
+
       const canAssignLead = members.length === 0 && freeMembers.length > 0;
       const canPairAdd = pairUnlocked && members.length === 1 && freeMembers.length > 0;
       const canPatent = !t.patentFiled && !t.rivalPreempted && t.claimedProgress >= 55;
-      const canLaunch = t.claimedProgress >= 85;
+      const canLaunch = !t.compePending && t.claimedProgress >= 85;
       let patentBadge = '<span class="badge warn">特許未出願</span>';
       if (t.rivalPreempted) patentBadge = '<span class="badge danger">🚨競合先願済(-35%)</span>';
       else if (t.patentFiled) patentBadge = t.strongPatent ? '<span class="badge ok">✨基本特許出願済</span>' : '<span class="badge ok">📜特許出願済</span>';
@@ -469,7 +499,7 @@ window.LabUI = {
             <span class="member-name">${window.LabUtils.escapeHtml(t.title)}</span>
             <span class="badge">見込み ${t.potentialProfit}億</span>
           </div>
-          <div class="slot-sub" style="margin-top:3px">担当：${window.LabUtils.escapeHtml(memberNames || '担当者なし')} ${t.isExecutivePet ? '<span class="badge danger">👑役員肝いり</span>' : ''} ${t.piTranslated ? '<span class="badge ok">PI資料添削済</span>' : ''} ${patentBadge} ${raceBadge}</div>
+          <div class="slot-sub" style="margin-top:3px">担当：${window.LabUtils.escapeHtml(memberNames || '担当者なし')} ${t.compePending ? '<span class="badge ok">⚔️工場量産検討中（近くコンペ招集）</span>' : ''} ${t.isExecutivePet ? '<span class="badge danger">👑役員肝いり</span>' : ''} ${t.piTranslated ? '<span class="badge ok">PI資料添削済</span>' : ''} ${patentBadge} ${raceBadge}</div>
           <div class="slot-sub" style="margin-top:4px;color:var(--text-main)">目標：${t.goalText}</div>
           <div class="prog-wrap">
             <div class="prog-label">
@@ -479,6 +509,7 @@ window.LabUI = {
             <div class="prog-bar"><div class="prog-fill" style="width:${Math.round(t.claimedProgress)}%"></div></div>
           </div>
           ${specsHtml}
+          ${factoryDiagHtml}
           ${compatHtml}
           <div class="theme-controls">
             <div class="budget-seg">

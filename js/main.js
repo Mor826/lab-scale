@@ -471,7 +471,6 @@ window.LabApp = {
           m.motivation = Math.max(5, m.motivation - 12); // 反論権ゼロで平謝り
           m.stats.totalRuleViolations = (m.stats.totalRuleViolations || 0) + 2;
           m.stats.totalCaughtCount = (m.stats.totalCaughtCount || 0) + 1;
-          m.stats.totalCaughtCount = (m.stats.totalCaughtCount || 0) + 1;
           if (m.periodStats) {
             m.periodStats.ruleViolations = (m.periodStats.ruleViolations || 0) + 2;
             m.periodStats.caughtCount = (m.periodStats.caughtCount || 0) + 2; // 自己評価C確定
@@ -480,6 +479,7 @@ window.LabApp = {
         } else {
           m.resigned = true;
           m.dismissed = true;
+          m.stats.totalCaughtCount = (m.stats.totalCaughtCount || 0) + 1;
           if (m.themeId) {
             const th = window.LabState.getThemeById(this.state, m.themeId);
             if (th) th.memberIds = th.memberIds.filter(id => id !== m.id);
@@ -693,14 +693,117 @@ window.LabApp = {
     }
   },
 
+  // 月の始まりに営業部長から届く「⚔️ 最終顧客コンペ緊急招集」大型ポップアップ（一発勝負・役員肝いり念押し付き）
+  openFinalCompeModal(th, scalePower, savedMemberIds, onDone) {
+    const info = window.LabEvents.calcCompeRate(this.state, th);
+    const lead = window.LabState.getMemberById(this.state, th.memberIds[0]);
+    const freeSlot = this.state.schedule.find(s => !s.locked && s.kind === 'free');
+    const piRate = Math.min(96, info.rate + 15);
+    const execPress = th.isExecutivePet
+      ? `<div class="inline-alert" style="margin-top:6px;background:var(--danger-soft);border-color:#fca5a5;color:#991b1b"><strong>👑 営業部長からの猛烈な念押し（役員肝いり特命案件！）</strong><br/>「室長！！しかもこれ、東京本社のお偉方の肝いり案件ですぞ！！ここで落としたら私だけでなく室長の首も飛びかねません。<strong>何としても研究所から必ず出席してください！！</strong>」</div>`
+      : '';
+    const bodyHtml = `
+      <div class="inline-alert" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a">
+        <strong>📢 営業部長より緊急招集（今月の顧客コンペ日程確定！）</strong><br/>
+        「室長！工場での量産検討が終わり、先方都合で<strong>今月『${window.LabUtils.escapeHtml(th.title)}』の最終コンペ</strong>がセットされました！同盟国化学大手との一発勝負なので、研究所からも必ず出席してください！」
+      </div>
+      ${execPress}
+      <div class="card" style="padding:8px 10px;margin:8px 0;background:#f8fafc">
+        <div style="font-size:12px;font-weight:700;margin-bottom:4px">📊 現在のコンペ勝率見込み：<strong>約 ${info.rate}%</strong>（PI出陣時：<strong>約 ${piRate}%</strong>）</div>
+        <div class="slot-sub">${info.factors.join(' ／ ')}</div>
+      </div>
+      <p style="font-size:11.5px;color:var(--text-muted);margin:4px 0">
+        ※今月は忙しいので担当に任せることもできますが（枠消費0）、社会人力が低いと<strong>大惨事（即失注＆信頼-6）</strong>のリスクがあります。一方、ごく稀に先方担当と<strong>学者肌同士／プレゼン名人同士で意気投合して一発逆転</strong>することも…！
+      </p>
+    `;
+    const actionsHtml = `
+      <button id="btnCompePI" class="btn-primary btn-block" ${freeSlot ? '' : 'disabled'}>👔 PI自ら出陣する（今月1枠消費 / 勝率約${piRate}%・大惨事なし）${freeSlot ? '' : '※空き枠なし'}</button>
+      <button id="btnCompeMember" class="btn-secondary btn-block">👤 忙しいので担当の${lead ? window.LabUtils.escapeHtml(lead.name) : '研究員'}に任せる（枠消費0 / 博打）</button>
+    `;
+    window.LabUI.showEventModal(`📢 【営業招集】最終顧客コンペ：『${th.title.slice(0, 12)}…』`, bodyHtml, actionsHtml, false);
+
+    const runCompe = (mode) => {
+      if (mode === 'pi') {
+        const sl = this.state.schedule.find(s => !s.locked && s.kind === 'free');
+        if (!sl) return;
+        sl.kind = 'final_compe';
+        sl.locked = true;
+        sl.title = `⚔️ 最終顧客コンペ出陣`;
+        sl.sub = `『${th.title.slice(0, 14)}…』のクロージング`;
+      }
+      const cRes = window.LabEvents.resolveFinalCompe(this.state, th, mode, scalePower);
+      if (!cRes) { if (onDone) onDone(); return; }
+      const isWin = cRes.outcome === 'success';
+      if (isWin) window.LabAudio.success();
+      else window.LabAudio.alert();
+      window.LabStorage.save(this.state);
+      window.LabUI.renderAll(this.state);
+
+      const salesBox = cRes.salesDirComment ? `
+        <div class="inline-alert" style="margin-top:10px;background:${isWin ? '#f0fdf4' : '#fff7ed'};border-color:${isWin ? '#86efac' : '#fdba74'};color:${isWin ? '#166534' : '#9a3412'}">
+          <strong>💼 営業部長からのフィードバック</strong><br/>
+          ${window.LabUtils.escapeHtml(cRes.salesDirComment)}
+        </div>
+      ` : '';
+      const resBody = `<p style="font-size:13px">${window.LabUtils.escapeHtml(cRes.detail)}</p>${salesBox}`;
+
+      const triggerExecPet = isWin && !th.isExecutivePet && Math.random() < 0.55;
+      const usedExecIds = new Set(this.state.themes.map(x => x.reqId));
+      const hasExecPool = (window.LAB_DATA.EXECUTIVE_PET_REQUESTS || []).some(r => !usedExecIds.has(r.id));
+      if (triggerExecPet && hasExecPool) {
+        window.LabUI.showEventModal(
+          `⚔️ コンペ結果：${cRes.title}`,
+          resBody,
+          '<button id="btnAfterDrExecPet" class="btn-primary btn-block">確認（…おや、東京本社役員から直電が！）</button>',
+          false
+        );
+        document.getElementById('btnAfterDrExecPet').onclick = () => this.openExecPetModal(savedMemberIds, onDone);
+      } else {
+        window.LabUI.showEventModal(
+          `⚔️ コンペ結果：${cRes.title}`,
+          resBody,
+          '<button id="btnCloseCompeRes" class="btn-primary btn-block">確認</button>',
+          false
+        );
+        document.getElementById('btnCloseCompeRes').onclick = () => {
+          window.LabUI.hideEventModal();
+          if (onDone) onDone();
+        };
+      }
+    };
+
+    const btnPi = document.getElementById('btnCompePI');
+    if (btnPi) btnPi.onclick = () => runCompe('pi');
+    const btnMem = document.getElementById('btnCompeMember');
+    if (btnMem) btnMem.onclick = () => runCompe('member');
+  },
+
+  // 今月開催が到来した最終顧客コンペを順番に処理
+  openDueCompesSequentially(themes, onAllDone) {
+    if (!themes || themes.length === 0) {
+      if (onAllDone) onAllDone();
+      return;
+    }
+    const th = themes[0];
+    const rest = themes.slice(1);
+    if (!th || th.status !== 'active' || !th.compePending) {
+      return this.openDueCompesSequentially(rest, onAllDone);
+    }
+    const savedMemberIds = (th.memberIds || []).slice();
+    const sp = th.compeScalePower || 70;
+    this.openFinalCompeModal(th, sp, savedMemberIds, () => {
+      this.openDueCompesSequentially(rest, onAllDone);
+    });
+  },
+
   // DR成功直後の「役員肝いり案件」強制ねじ込みモーダル
-  openExecPetModal(memberIds) {
+  openExecPetModal(memberIds, onDone) {
     const usedIds = new Set(this.state.themes.map(t => t.reqId));
     const pool = (window.LAB_DATA.EXECUTIVE_PET_REQUESTS || []).filter(r => !usedIds.has(r.id));
-    if (pool.length === 0) return;
+    if (pool.length === 0) { if (onDone) onDone(); return; }
     const req = pool[Math.floor(Math.random() * pool.length)];
     const members = (memberIds || []).map(id => window.LabState.getMemberById(this.state, id)).filter(m => m && !m.resigned);
-    if (members.length === 0) return;
+    if (members.length === 0) { if (onDone) onDone(); return; }
     const names = members.map(m => m.name).join('＆');
     const fieldMatch = members.some(m => m.attrs.field === req.reqField);
     const bodyHtml = `
@@ -723,6 +826,7 @@ window.LabApp = {
       window.LabUI.hideEventModal();
       window.LabStorage.save(this.state);
       window.LabUI.renderAll(this.state);
+      if (onDone) onDone();
     };
     document.getElementById('btnExecPetReject').onclick = () => {
       this.state.trust = Math.max(0, this.state.trust - 10);
@@ -731,6 +835,7 @@ window.LabApp = {
       window.LabUI.hideEventModal();
       window.LabStorage.save(this.state);
       window.LabUI.renderAll(this.state);
+      if (onDone) onDone();
     };
   },
 
@@ -954,6 +1059,27 @@ window.LabApp = {
       window.LabStorage.save(this.state);
       window.LabUI.renderAll(this.state);
 
+      const proceedMonthEvents = () => {
+        if (this.state.turn === 10) {
+          // 1年目の年末（12月終了→2年1月）：高校生の息子と古典の宿題で和歌を読む
+          this.openYearEndSonModal(() => {
+            if (res.hqEvent) this.openHqEventModal(res.hqEvent);
+            else if (res.bizDemand) this.openBizDemandModal(res.bizDemand);
+          });
+        } else if (this.state.turn === 13 || this.state.turn === 25) {
+          // 年度末（1年3月・2年3月終了時）は叔父インターミッションを挟んでから半期査定へ！
+          this.openUncleDrinksModal(() => {
+            if (res.triggerEval) this.openSemiannualEvalModal();
+          });
+        } else if (res.triggerEval) {
+          this.openSemiannualEvalModal();
+        } else if (res.hqEvent) {
+          this.openHqEventModal(res.hqEvent);
+        } else if (res.bizDemand) {
+          this.openBizDemandModal(res.bizDemand);
+        }
+      };
+
       const proceedAfterWar = () => {
         if (res.gameOver) {
           const isHard = this.state.difficulty === 'hard';
@@ -973,23 +1099,11 @@ window.LabApp = {
             });
           }
           window.LabUI.showEndingAAR(this.state);
-        } else if (this.state.turn === 10) {
-          // 1年目の年末（12月終了→2年1月）：高校生の息子と古典の宿題で和歌を読む
-          this.openYearEndSonModal(() => {
-            if (res.hqEvent) this.openHqEventModal(res.hqEvent);
-            else if (res.bizDemand) this.openBizDemandModal(res.bizDemand);
-          });
-        } else if (this.state.turn === 13 || this.state.turn === 25) {
-          // 年度末（1年3月・2年3月終了時）は叔父インターミッションを挟んでから半期査定へ！
-          this.openUncleDrinksModal(() => {
-            if (res.triggerEval) this.openSemiannualEvalModal();
-          });
-        } else if (res.triggerEval) {
-          this.openSemiannualEvalModal();
-        } else if (res.hqEvent) {
-          this.openHqEventModal(res.hqEvent);
-        } else if (res.bizDemand) {
-          this.openBizDemandModal(res.bizDemand);
+        } else if (res.dueCompeThemes && res.dueCompeThemes.length > 0) {
+          // 月の始まりに顧客都合の「最終顧客コンペ」大型招集ポップアップを最優先で処理！
+          this.openDueCompesSequentially(res.dueCompeThemes, proceedMonthEvents);
+        } else {
+          proceedMonthEvents();
         }
       };
 
@@ -1216,7 +1330,7 @@ window.LabApp = {
         if (slot && window.LabUI.pendingActionKind === 'direct_research') {
           const [tid, focusKey] = t.dataset.assignTarget.split('|');
           const th = window.LabState.getThemeById(this.state, tid);
-          const fLabels = { prop: '物性強化(外部分析10万)', proc: '加工強化(条件出6万)', cost: '原価削減(代替0万)', dur: '耐久強化(加速8万)' };
+          const fLabels = { prop: '物性強化(外部分析10万)', proc: '加工強化(条件出6万)', cost: '原価削減(代替0万/物性-12・耐久-8)', dur: '耐久強化(加速8万)' };
           if (th && fLabels[focusKey]) {
             slot.kind = 'direct_research';
             slot.targetId = t.dataset.assignTarget;
@@ -1423,13 +1537,32 @@ window.LabApp = {
         return;
       }
 
-      // 事業化レビュー（スケールアップ＆顧客採用判定）
+      // 事業化レビュー（スケールアップ＆顧客スペック判定 → 通過時は一発勝負の最終顧客コンペへ）
       if (t.dataset.launchTheme) {
         const th = window.LabState.getThemeById(this.state, t.dataset.launchTheme);
         if (th) {
           const savedMemberIds = th.memberIds.slice();
           const res = window.LabEvents.evaluateScaleUp(this.state, th);
           if (res) {
+            if (res.outcome === 'dr_passed_wait_compe') {
+              window.LabAudio.success();
+              window.LabStorage.save(this.state);
+              window.LabUI.renderAll(this.state);
+              window.LabUI.showEventModal(
+                `🏭 ${res.title}`,
+                `<p style="font-size:13px">${window.LabUtils.escapeHtml(res.detail)}</p>`,
+                '<button class="btn-primary btn-block" data-close="eventModal">確認</button>',
+                true
+              );
+              return;
+            }
+            if (res.outcome === 'ready_for_compe') {
+              window.LabAudio.stamp();
+              window.LabStorage.save(this.state);
+              window.LabUI.renderAll(this.state);
+              this.openFinalCompeModal(th, res.scalePower, savedMemberIds);
+              return;
+            }
             const isWin = (res.outcome === 'success' || res.outcome === 'miracle');
             if (isWin) window.LabAudio.success();
             else window.LabAudio.alert();

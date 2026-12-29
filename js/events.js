@@ -484,20 +484,29 @@ window.LabEvents = {
     }
 
     // 4. 工場スケールアップの壁（量産適性＋工場友好度）
-    // ※理学部のみ（工学部不在、またはペア継続2ヶ月未満の直前レンタル）だと単一試薬ロットn=3で工場原料に負けるリスクあり
+    // ※理学部のみ（工学部不在、またはペア継続2ヶ月未満）だと単一試薬ロットn=3で工場原料に負けるリスクあり
+    // ※ただし一度はねられて「品質マージン上方修正（lotMarginImposed）」を受け入れたテーマは次回以降再発しない
     const hasEng = effectiveMembers.some(m => m.attrs.faculty === '工学部');
-    const sciOnlyLotFail = !hasEng && theme.scaleScore < 85 && Math.random() < 0.30;
+    const sciOnlyLotFail = !hasEng && !theme.lotMarginImposed && theme.scaleScore < 85 && Math.random() < 0.30;
     const scalePower = theme.scaleScore * 0.6 + state.factoryRel * 0.45 + (pairReady ? 12 : 0) + (hasEng ? 8 : 0);
     if (scalePower < 58 || sciOnlyLotFail) {
       state.factoryRel = Math.max(0, state.factoryRel - 8);
       theme.trueProgress = 80;
       theme.claimedProgress = 82;
       theme.scaleScore += 16; // 次回に向けて改善
-      const msg = sciOnlyLotFail
-        ? `「理論的には正しい挙動です」と高純度・単一試薬ロット（n=3）のデータしか取っていなかったため、工場の安価な工業用原料ロットへ切り替えた瞬間に再現性が崩壊し差し戻し！（※工学部の絨毯爆撃ペアで完全回避可能）`
-        : `フラスコでは99%成功したが、工場のパイロット釜へ入れた瞬間に発熱・ゲル化して配管が詰まった！製造部から差し戻し。（※工場立ち上げ支援・ペア補完で改善可能）`;
-      window.LabState.addLog(state, `【工場の壁】『${theme.title}』がスケールアップ試験で差し戻し！`, 'warn');
-      return { outcome: 'fail_scale', title: '工場スケールアップ失敗（差し戻し）', detail: msg, profitGain: 0 };
+      let msg = '';
+      if (sciOnlyLotFail) {
+        theme.lotMarginImposed = true;
+        const propSp = (theme.specs || []).find(s => s.key === 'prop');
+        const durSp  = (theme.specs || []).find(s => s.key === 'dur');
+        if (propSp) { propSp.trueTarget = Math.min(96, propSp.trueTarget + 6); propSp.revealed = true; }
+        if (durSp)  { durSp.trueTarget  = Math.min(96, durSp.trueTarget  + 6); durSp.revealed  = true; }
+        msg = `「理論的には正しい挙動です」と高純度・単一試薬ロット（n=3）のデータしか取っていなかったため、工場の安価な工業用原料でブレが発生！品質保証部から「このブレのまま出すなら、マージンを見て【${propSp ? propSp.label : '物性'}】と【${durSp ? durSp.label : '耐久'}】の目標を +6 上方修正して持ってこい！」と差し戻された。（※次回以降はマージン込みスペックを満たせば理学部ソロでも単一ロットで通せます）`;
+      } else {
+        msg = `フラスコでは99%成功したが、工場のパイロット釜へ入れた瞬間に発熱・ゲル化して配管が詰まった！製造部から差し戻し。（※工場立ち上げ支援・ペア補完で改善可能）`;
+      }
+      window.LabState.addLog(state, `【工場の壁】『${theme.title}』がスケールアップ試験で差し戻し${sciOnlyLotFail ? '（品質マージン上乗せ：物性・耐久目標+6）' : ''}！`, 'warn');
+      return { outcome: 'fail_scale', title: sciOnlyLotFail ? '単一ロットブレ・品質マージン要求' : '工場スケールアップ失敗（差し戻し）', detail: msg, profitGain: 0 };
     }
 
     // 4.5. 顧客要求スペック（4項目）採用・スペックイン判定
@@ -528,75 +537,233 @@ window.LabEvents = {
       return { outcome: 'fail_customer_spec', title: '顧客評価・不採用（スペック未達）', detail: msg, profitGain: 0 };
     }
 
-    // 5. 顧客採用（スペックイン）＆事業化成功！（特許未出願は利益40%減／競合先願済みは35%減／真の進捗75%以上＋理学部/課程博士の「強い基本特許」のみ+25%！）
+    // 5. 工場試作＆顧客スペック4項目を全クリア → 工場で量産検討を進め、1〜2ヶ月後に顧客都合で最終コンペ招集！
     (theme.specs || []).forEach(s => { s.revealed = true; });
     theme.caseRevealed = true;
-    let mult = scalePower >= 82 ? 1.15 : 0.9;
-    let patentWarn = '';
-    if (theme.rivalPreempted) {
-      mult *= 0.65;
-      patentWarn = ' ⚠️なお、先行して同盟国競合に基本特許を押さえられていたためライセンス料が嵩み、見込み利益が35%減少した。';
-    } else if (!theme.patentFiled) {
-      mult *= 0.6;
-      state.trust = Math.max(0, state.trust - 6);
-      patentWarn = ' ⚠️ただし特許未出願のまま製品化したため知財部から厳重注意！競合に即模倣され利益が40%減少した。';
-    } else if (theme.strongPatent) {
-      mult *= 1.25;
-      patentWarn = ' ✨さらに理学部・課程博士の理論的ブレイクスルーにより「強い基本特許」が成立し、見込み利益が+25%上乗せされた！';
+    if (state.turn >= window.LAB_CONFIG.TOTAL_MONTHS) {
+      // 最終36ターン目のみ即コンペへ進出（最終月DRの救済）
+      return {
+        outcome: 'ready_for_compe',
+        scalePower,
+        title: '工場＆スペック全クリア → 最終顧客コンペへ！',
+        detail: `工場試作（評価 ${Math.round(scalePower)}）と顧客要求スペック4項目をすべてクリア！最終月のため、このまま同盟国化学大手との「最終顧客コンペ」へ臨みます。`,
+        profitGain: 0
+      };
     }
-    const vaporBonus = theme.customerCase === 'vapor' ? 0.5 : 0;
-    const profitGain = +(theme.potentialProfit * mult + vaporBonus).toFixed(1);
-    state.profit = +(state.profit + profitGain).toFixed(1);
-    state.trust = Math.min(100, state.trust + 14);
-    state.budget += 80; // 次期探索テーマ向け成功報酬予算
-    state.papers += 1;
-    state.pubsCount = (state.pubsCount || 0) + 2; // 事業化に伴う技術発表（+2pt）
-    state.launchedCount = (state.launchedCount || 0) + 1;
-    theme.status = 'launched';
-    theme.launchResult = `顧客採用・事業化（+${profitGain}億）`;
-    // ペア時：主担当が「修士」・サブが「課程博士（見栄っ張り or 社会人力低）」だと、博士が筆頭の手柄を搾取しようとする！
-    let stealNote = '';
-    const leadIsMaster = members.length >= 2 && members[0].attrs.degree === '修士';
-    const subIsGreedyPhd = members.length >= 2 && members[1].attrs.degree === '課程博士' && (members[1].hidden.vanity >= 60 || members[1].hidden.social < 48);
-    if (leadIsMaster && subIsGreedyPhd && Math.random() < 0.75) {
-      const master = members[0];
-      const phd = members[1];
-      master.motivation = Math.max(5, master.motivation - 14);
-      phd.motivation = Math.min(100, phd.motivation + 15);
-      if (master.periodStats) master.periodStats.subContrib = (master.periodStats.subContrib || 0) + 1;
-      if (phd.periodStats) {
-        phd.periodStats.drPassCount += 1;
-        phd.periodStats.papers += 1;
-        phd.periodStats.stoleCredit = (phd.periodStats.stoleCredit || 0) + 1;
+    const delayMonths = Math.random() < 0.5 ? 1 : 2;
+    theme.compePending = true;
+    theme.compeScalePower = scalePower;
+    theme.compeTurn = Math.min(window.LAB_CONFIG.TOTAL_MONTHS, state.turn + delayMonths);
+    window.LabState.addLog(state, `🏭 【DR通過・量産検討入り】『${theme.title}』が工場試作＆スペック4項目を突破！工場で量産検討を進め、近く先方都合で「最終顧客コンペ」に招集されます。`, 'good');
+    return {
+      outcome: 'dr_passed_wait_compe',
+      scalePower,
+      title: 'DR通過・工場量産検討へ移行！',
+      detail: `工場試作（評価 ${Math.round(scalePower)}）と顧客要求スペック4項目をすべてクリアしました！これから工場で量産検討を進め、1〜2ヶ月後の顧客都合の月の始まりに営業部長から「最終顧客コンペ」の招集がかかります。（※客先未訪問なら今のうちに「🤝 顧客同行」しておくと勝率が大きく上がります）`,
+      profitGain: 0
+    };
+  },
+
+  // 最終顧客コンペの勝率と内訳を算出
+  calcCompeRate(state, theme) {
+    this.ensureThemeSpecs(theme);
+    let rate = 55;
+    const factors = ['基礎勝率 55%'];
+    if (!theme.visitedCustomer) {
+      rate -= 28;
+      factors.push('🚨 技術者が一度も客先未訪問 -28%');
+    } else {
+      factors.push('🤝 技術者の客先訪問実績あり');
+    }
+    const interestDelta = Math.round(((theme.customerInterest || 30) - 35) * 0.35);
+    if (interestDelta !== 0) {
+      rate += interestDelta;
+      factors.push(`顧客関心度(${Math.round(theme.customerInterest || 30)}) ${interestDelta > 0 ? '+' : ''}${interestDelta}%`);
+    }
+    const specs = theme.specs || [];
+    const avgMargin = specs.length > 0
+      ? specs.reduce((acc, s) => acc + Math.max(0, s.current - s.trueTarget), 0) / specs.length
+      : 0;
+    const marginBonus = Math.min(16, Math.round(avgMargin * 1.2));
+    if (marginBonus > 0) {
+      rate += marginBonus;
+      factors.push(`スペック余裕(差別化) +${marginBonus}%`);
+    }
+    if (theme.strongPatent) {
+      rate += 18;
+      factors.push('✨ 強い基本特許 +18%');
+    } else if (theme.rivalPreempted) {
+      rate -= 20;
+      factors.push('🚨 競合に特許先願済 -20%');
+    }
+    if (theme.customerCase === 'vapor') {
+      rate -= 15;
+      factors.push('💨 営業の空中戦案件 -15%');
+    }
+    const clamped = Math.max(10, Math.min(92, rate));
+    return { rate: clamped, factors };
+  },
+
+  // 最終顧客コンペの決着（一発勝負・再コンペなし！ mode: 'pi' | 'member'）
+  resolveFinalCompe(state, theme, mode, scalePower) {
+    theme.compePending = false;
+    const members = theme.memberIds.map(id => window.LabState.getMemberById(state, id)).filter(Boolean);
+    const lead = members[0];
+    if (!lead) return null;
+
+    const info = this.calcCompeRate(state, theme);
+    let winRate = info.rate;
+    let special = null; // 'scholar_click' | 'bluffer_click' | 'catastrophe' | null
+    let won = false;
+
+    if (mode === 'pi') {
+      winRate = Math.min(96, winRate + 15);
+      won = (Math.random() * 100) < winRate;
+    } else {
+      // 担当研究員任せ（行動枠0消費・大惨事リスクと超稀な意気投合奇跡あり！）
+      if (lead.hidden.scholar >= 65 && Math.random() < 0.14) {
+        special = 'scholar_click';
+        won = true;
+      } else if (lead.hidden.deskBound >= 65 && (lead.hidden.vanity >= 65 || lead.hidden.social >= 65) && Math.random() < 0.14) {
+        special = 'bluffer_click';
+        won = true;
+      } else if (lead.hidden.social < 45 && Math.random() < 0.42) {
+        special = 'catastrophe';
+        won = false;
+      } else {
+        winRate = Math.max(8, Math.min(92, winRate + (lead.hidden.social >= 65 ? 8 : -5)));
+        won = (Math.random() * 100) < winRate;
       }
-      master.themeId = null;
-      phd.themeId = null;
-      stealNote = ` 💢なお、サブの${phd.name}（課程博士）が「理論を指導したのは博士の私だ」と主張し、主担当だった${master.name}（修士）の筆頭実績を横取りした！`;
-      window.LabState.addLog(state, `💢 【学歴ヒエラルキー搾取】${phd.name}（課程博士）が『${theme.title}』の筆頭実績を${master.name}（修士）から横取りした！`, 'danger');
+    }
+
+    if (won) {
+      let mult = scalePower >= 82 ? 1.15 : 0.9;
+      let patentWarn = '';
+      if (theme.rivalPreempted) {
+        mult *= 0.65;
+        patentWarn = ' ⚠️なお、先行して同盟国競合に基本特許を押さえられていたためライセンス料が嵩み、見込み利益が35%減少した。';
+      } else if (!theme.patentFiled) {
+        mult *= 0.6;
+        state.trust = Math.max(0, state.trust - 6);
+        patentWarn = ' ⚠️ただし特許未出願のまま製品化したため知財部から厳重注意！競合に即模倣され利益が40%減少した。';
+      } else if (theme.strongPatent) {
+        mult *= 1.25;
+        patentWarn = ' ✨さらに理学部・課程博士の理論的ブレイクスルーにより「強い基本特許」が成立し、見込み利益が+25%上乗せされた！';
+      }
+      const vaporBonus = theme.customerCase === 'vapor' ? 0.5 : 0;
+      const profitGain = +(theme.potentialProfit * mult + vaporBonus).toFixed(1);
+      state.profit = +(state.profit + profitGain).toFixed(1);
+      state.trust = Math.min(100, state.trust + 14);
+      state.budget += 80;
+      state.papers += 1;
+      state.pubsCount = (state.pubsCount || 0) + 2;
+      state.launchedCount = (state.launchedCount || 0) + 1;
+      theme.status = 'launched';
+      theme.launchResult = `最終コンペ勝利・事業化（+${profitGain}億）`;
+
+      // 学歴ヒエラルキー搾取チェック
+      let stealNote = '';
+      const leadIsMaster = members.length >= 2 && members[0].attrs.degree === '修士';
+      const subIsGreedyPhd = members.length >= 2 && members[1].attrs.degree === '課程博士' && (members[1].hidden.vanity >= 60 || members[1].hidden.social < 48);
+      if (leadIsMaster && subIsGreedyPhd && Math.random() < 0.75) {
+        const master = members[0];
+        const phd = members[1];
+        master.motivation = Math.max(5, master.motivation - 14);
+        phd.motivation = Math.min(100, phd.motivation + 15);
+        if (master.periodStats) master.periodStats.subContrib = (master.periodStats.subContrib || 0) + 1;
+        if (phd.periodStats) {
+          phd.periodStats.drPassCount += 1;
+          phd.periodStats.papers += 1;
+          phd.periodStats.stoleCredit = (phd.periodStats.stoleCredit || 0) + 1;
+        }
+        master.themeId = null;
+        phd.themeId = null;
+        stealNote = ` 💢なお、サブの${phd.name}（課程博士）が「理論を指導したのは博士の私だ」と主張し、主担当だった${master.name}（修士）の筆頭実績を横取りした！`;
+        window.LabState.addLog(state, `💢 【学歴ヒエラルキー搾取】${phd.name}（課程博士）が『${theme.title}』の筆頭実績を${master.name}（修士）から横取りした！`, 'danger');
+        window.LabState.addAAR(
+          state,
+          `『${theme.title}』の筆頭成果者として${phd.name}（課程博士）が表彰`,
+          `実際は${master.name}（修士）が泥臭く仕上げた成果だったが、学歴ヒエラルキーを盾に${phd.name}が筆頭を搾取していた`
+        );
+      } else {
+        members.forEach((m, idx) => {
+          m.motivation = Math.min(100, m.motivation + 15);
+          if (m.periodStats) {
+            if (idx === 0) { m.periodStats.drPassCount += 1; m.periodStats.papers += 1; }
+            else { m.periodStats.subContrib = (m.periodStats.subContrib || 0) + 1; }
+          }
+          m.themeId = null;
+        });
+      }
+
+      let sceneText = '';
+      let salesDirComment = '';
+      if (special === 'scholar_click') {
+        sceneText = `✨ 【奇跡の意気投合！】先方の開発部長もガチの元・大学研究者だった！${lead.name}と反応機構の議論で2時間意気投合し、価格交渉すら飛び越えて一発逆転採用！`;
+        salesDirComment = `「いやあ室長、正直途中から何を話してるか1ミリも分かりませんでしたが、先方の開発部長とガッチリ握手して決まりましたよ！技術ってすごいですね！」`;
+      } else if (special === 'bluffer_click') {
+        sceneText = `✨ 【奇跡のプレゼン共鳴！】先方の購買部長もスライド大好きのプレゼン名人だった！${lead.name}の流暢な横文字トークに完全に意気投合し、一発逆転採用を勝ち取った！`;
+        salesDirComment = `「室長！お宅の${lead.name}君、プレゼン上手すぎますよ！今すぐうちの営業部へトレードしてくれません？（笑）」`;
+      } else if (mode === 'pi') {
+        sceneText = `👔 PI自らの出陣が決め手となり、同盟国化学大手との最終コンペを制して正式採用（スペックイン）決定！`;
+        salesDirComment = !theme.visitedCustomer
+          ? `「一度も事前訪問せずによく取りましたね室長！最後は室長の顔で押し切りましたが、次はせめて1回くらい客先へ同行してくださいよ〜」`
+          : `「さすが室長！やっぱり最後は技術のトップが顔を出してくれると客先役員の目の色が違いますな！今夜は銀座で一杯いきましょう！」`;
+      } else {
+        sceneText = `👤 ${lead.name}が単身で最終コンペを見事に乗り切り、正式採用（スペックイン）を勝ち取った！`;
+        salesDirComment = `「いやぁ助かりました！${lead.name}君、堂々とした対応でしたよ。次はぜひ室長も一緒に客先へ行きましょう！」`;
+      }
+
+      const vaporMsg = vaporBonus > 0 ? ' 🏆なんと営業の空中戦だった超難関スペックを力技でねじ伏せ、特別評価（+0.5億）を獲得！' : '';
+      const msg = `${sceneText} 見込み年間利益 +${profitGain}億円、次期探索ボーナス予算 +80万円を獲得！${vaporMsg}${patentWarn}${stealNote}`;
+      window.LabState.addLog(state, `🎉 【最終コンペ勝利・事業化】『${theme.title}』がスペックイン達成（+${profitGain}億円）！`, 'good');
       window.LabState.addAAR(
         state,
-        `『${theme.title}』の筆頭成果者として${phd.name}（課程博士）が表彰`,
-        `実際は${master.name}（修士）が泥臭く仕上げた成果だったが、学歴ヒエラルキーを盾に${phd.name}が筆頭を搾取していた`
+        `『${theme.title}』が最終コンペに勝利し事業化成功（+${profitGain}億円）`,
+        `担当：${members.map(m => m.name).join('＆')}（${mode === 'pi' ? 'PI出陣' : (special ? '担当の奇跡的意気投合' : '担当単身')}）。工場試作評価${Math.round(scalePower)}で採用を勝ち取った`
       );
+      return { outcome: 'success', title: '最終コンペ勝利・顧客採用決定！', detail: msg, salesDirComment, profitGain };
     } else {
-      members.forEach((m, idx) => {
-        m.motivation = Math.min(100, m.motivation + 15);
-        if (m.periodStats) {
-          if (idx === 0) { m.periodStats.drPassCount += 1; m.periodStats.papers += 1; }
-          else { m.periodStats.subContrib = (m.periodStats.subContrib || 0) + 1; }
-        }
+      // コンペ敗北（一発勝負・再コンペなし！）
+      const isCatastrophe = special === 'catastrophe';
+      const secProfit = isCatastrophe ? 0 : 0.4;
+      if (secProfit > 0) state.profit = +(state.profit + secProfit).toFixed(1);
+      if (isCatastrophe) state.trust = Math.max(0, state.trust - 6);
+      state.papers += 1;
+      state.pubsCount = (state.pubsCount || 0) + 2; // 論文・技術知見は残る
+      theme.status = 'dropped';
+      theme.launchResult = isCatastrophe ? '最終コンペ大惨事・失注（0億）' : '最終コンペ敗退（控え枠 +0.4億）';
+      members.forEach(m => {
+        m.motivation = Math.max(5, m.motivation - (isCatastrophe ? 12 : 8));
         m.themeId = null;
       });
+
+      let sceneText = '';
+      let salesDirComment = '';
+      if (isCatastrophe) {
+        sceneText = `💥 【最終コンペ大惨事!!】単身で向かった${lead.name}（社会人力低）が、顧客役員の前で「その評価規格、物理的にナンセンスですよ」と論破してしまい即刻失注（信頼 -6 / 利益 0億）！`;
+        salesDirComment = `「ちょっと室長！！お宅の${lead.name}君、先方の役員に『試験法がおかしい』って言い放ちましたよ！？顔真っ青になって出禁寸前です！！次は絶対、室長が一緒に行ってください！！」`;
+      } else {
+        sceneText = `🥈 工場試作もスペック4項目も満たしていたが、最終コンペで同盟国化学大手に競り負け主力採用を逃した……（セカンドベンダー少額採用 +0.4億・対外発表 +2ptのみ／事業化KPIは未加算）。`;
+        if (!theme.visitedCustomer) {
+          salesDirComment = `「室長……一度も技術者が客先に顔を出さずに取れるほど甘い業界じゃないんですよ！ライバル社は毎週のように技術同行に来てましたよ！」`;
+        } else if (theme.rivalPreempted) {
+          salesDirComment = `「スペックは良かったんですがね……同盟国の大手に基本特許を押さえられてて『法務リスクがある』と落とされました。特許、もう少し早ければなぁ……」`;
+        } else if (theme.customerCase === 'vapor') {
+          salesDirComment = `「あー……すみません室長、あの案件そもそも先方の購買に予算が降りてなかったみたいです（苦笑）。また次の案件持ってきますんで！」`;
+        } else {
+          salesDirComment = `「惜しかったです……！性能は並んでいたんですが、最後は実績とコスト競争力で同盟国大手に軍配が上がりました。次はもう少し尖った強みか客先への食い込みが欲しいですね！」`;
+        }
+      }
+
+      window.LabState.addLog(state, `${isCatastrophe ? '💥 【コンペ大惨事・失注】' : '🥈 【最終コンペ敗退】'}『${theme.title}』は主力採用を逃し終了（${isCatastrophe ? '信頼-6 / 0億' : '控え枠 +0.4億 / KPI未加算'}）。`, 'danger');
+      window.LabState.addAAR(
+        state,
+        `『${theme.title}』が最終コンペで競合に敗退（${isCatastrophe ? '失注' : 'セカンドベンダー落ち'}）`,
+        `${isCatastrophe ? `${lead.name}の社会人力不足で顧客役員を激怒させた` : `最終勝率${winRate}%で競り負け（技術者訪問:${theme.visitedCustomer ? '済' : '未訪問'}）`}`
+      );
+      return { outcome: 'fail_compe', title: isCatastrophe ? '最終コンペ大惨事・失注！' : '最終コンペ敗退（セカンドベンダー落ち）', detail: sceneText, salesDirComment, profitGain: secProfit };
     }
-    const vaporMsg = vaporBonus > 0 ? ' 🏆なんと営業の空中戦だった超難関スペックを力技でねじ伏せ、特別評価（+0.5億）を獲得！' : '';
-    const msg = `工場試作と顧客の要求スペック4項目を全クリアし、正式に顧客採用（スペックイン）決定！見込み年間利益 +${profitGain}億円、次期探索ボーナス予算 +80万円を獲得した！${vaporMsg}${patentWarn}${stealNote}`;
-    window.LabState.addLog(state, `🎉 【顧客採用・事業化】『${theme.title}』がスペックイン達成（+${profitGain}億円）！`, 'good');
-    window.LabState.addAAR(
-      state,
-      `『${theme.title}』が顧客採用・事業化成功（+${profitGain}億円）`,
-      `担当：${members.map(m => m.name).join('＆')}。工場友好度${state.factoryRel}・顧客スペック4項目を全クリアしてスペックイン`
-    );
-    return { outcome: 'success', title: '顧客採用（スペックイン）・事業化決定！', detail: msg, profitGain };
   },
 
   // 抜き打ち視察での現行犯摘発（過大申告・実験ノート白紙）の処分を実行

@@ -1,7 +1,7 @@
 // ゲームバランス定数・段階的開示スケジュール定義
 window.LAB_CONFIG = {
-  VERSION: '1.4.5',
-  ASSET_VER: '20261229v6',
+  VERSION: '1.5.1',
+  ASSET_VER: '20261229v9',
   TOTAL_MONTHS: 36,          // 3年間（36ターン）
   START_YEAR: 1,
   START_MONTH: 4,            // 1年4月スタート
@@ -21,8 +21,8 @@ window.LAB_CONFIG = {
 
   // 会社側からPIへ課される3年間の部署目標（KPI）
   DEPT_KPI: {
-    launched: 3,             // 事業化（顧客スペック全達成・採用）件数
-    drCount: 3,              // 製品化会議（DR）開催目標（互換用）
+    launched: 4,             // 事業化（最終コンペ勝利・顧客採用）件数
+    drCount: 4,              // 製品化会議（DR）開催目標（互換用）
     patents: 4,              // 特許出願数（製品化前に必須）
     pubs: 12                 // 対外発表ポイント目標（国内+1pt / 国際+2pt / 査読論文+3pt / 社内0pt）
   },
