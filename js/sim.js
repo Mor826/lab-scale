@@ -420,6 +420,23 @@ window.LabSim = {
           else if (isBlankNote) detail += ' ⚠️実験ノートが白紙に近い…';
           else if (isScholarNoNote) detail += ' ⚠️実験はしているがノートを一切取っておらず付箋と記憶頼み！';
 
+          // ミスリード特性（偽陽性）の真相判明：疑って視察したら実は超優秀／条文通りだった！
+          if (m.quirk && !m.quirkRevealed && !isOverclaim && !isBlankNote && !isScholarNoNote && specFudgeCount === 0) {
+            m.quirkRevealed = true;
+            m.motivation = Math.min(100, m.motivation + 6);
+            m.piTrust = Math.min(100, m.piTrust + 6);
+            if (m.quirk === 'german_note') m.hidden.social = Math.min(92, m.hidden.social + 4);
+            const qRevealMap = {
+              comp_chem: '💻 【誤解氷解！】試薬費が極端に少なかったのは、事前に計算化学（DFT/MD）で最適3条件へ絞り込んでいたからだった！最少試薬で完璧な再現データを出しており、PIは感心して称賛した（モチベ+6 / 信頼+6）。',
+              german_note: '🇩🇪 【誤解氷解！】同僚が読めなかったのは、同盟国留学仕込みのドイツ語でびっしり緻密な実験記録が書かれていたからだった！データも特許証跡も100点満点。「プレゼンと社内報告は日本語か英語で頼むな」とお願いし、以後は分かりやすく改善された（モチベ+6 / 信頼+6 / 社会人力+4）。',
+              by_the_book: '⚖️ 【誤解氷解！】経理が怒っていた精算書を確認したところ、社内規程の条文上は部下の方が100%正しかった（経理のローカル慣例とぶつかっただけ）！PIが経理へ説明して庇った（モチベ+6 / 信頼+6）。'
+            };
+            detail += ' ✨実は優秀（誤解氷解！）';
+            results.push(`🔍 【抜き打ち視察】${m.name}：${qRevealMap[m.quirk]}`);
+            m.lastInspection = { month: state.turn, escaped: false, trueProgress: trueP, summary: detail };
+            return;
+          }
+
           m.lastInspection = { month: state.turn, escaped: false, trueProgress: trueP, summary: detail };
           if ((isOverclaim || isBlankNote || isScholarNoNote || specFudgeCount > 0) && !caughtMemberIds.has(m.id)) {
             caughtMemberIds.add(m.id);
@@ -447,6 +464,14 @@ window.LabSim = {
         if (theme) {
           theme.mustFit = Math.min(100, theme.mustFit + 8);
           theme.scaleScore = Math.min(100, theme.scaleScore + 6);
+        }
+        // 規程条文ガチ勢（by_the_book）は1on1でも真相が判明し、PIが庇って信頼大幅UP！
+        if (m.quirk === 'by_the_book' && !m.quirkRevealed) {
+          m.quirkRevealed = true;
+          m.piTrust = Math.min(100, m.piTrust + 8);
+          m.motivation = Math.min(100, m.motivation + 6);
+          results.push(`⚖️ 【1on1・誤解氷解】${m.name}から経理苦情の経緯を聞いたところ、規程の条文上は${m.name}が100%正しかった（経理側の謎慣例との衝突）！PIが経理へ話を通して庇い、強い信頼を得た。`);
+          return;
         }
         // 1on1育成・成長判定（社会人30年のうちの3年間：「少しマシになったな」程度の渋い成長・1人最大4回まで）
         const growCount = m.growthCount || 0;
@@ -783,10 +808,13 @@ window.LabSim = {
         const didBenchWork = Math.random() * 100 > (effDesk * 0.85 - (m.motivation > 75 ? 10 : 0));
         if (!didBenchWork) m.stats.totalMonthsNoBench += 1;
 
-        // 経費内訳（月額基本消耗品：試薬・分析・旅費 ※工学部の絨毯爆撃は試薬消費が重い／戦時中は輸入試薬高騰／倹約令で35%圧縮）
+        // 経費内訳（月額基本消耗品：試薬・分析・旅費 ※工学部の絨毯爆撃は試薬消費が重い／計算化学派は試薬1/3で省エネ！）
         const warCostMult = (state.warPhase === 1 || state.warPhase === 2) ? 1.15 : 1.0;
         const austCostMult = state.austerityMode ? 0.65 : 1.0;
         let reagentCost = didBenchWork ? Math.round(bCfg.cost * (0.45 + (m.attrs.faculty === '工学部' ? 0.35 : 0)) * warCostMult * austCostMult) : Math.round(Math.random() * 2);
+        if (m.quirk === 'comp_chem' && didBenchWork) {
+          reagentCost = Math.max(1, Math.round(reagentCost * 0.32)); // 計算化学で最少試薬！
+        }
         let outsourceCost = Math.round(bCfg.cost * (0.15 + (h.spender / 220)) * austCostMult);
         let travelCost = Math.round(((h.deskBound / 25) + (h.scholar / 35)) * austCostMult);
         const totalCost = reagentCost + outsourceCost + travelCost;
@@ -920,6 +948,8 @@ window.LabSim = {
         }
         if (h.deskBound >= 68 && !didBenchWork) {
           suspiciousFlags.push('試薬費極少');
+        } else if (m.quirk === 'comp_chem' && didBenchWork) {
+          suspiciousFlags.push(m.quirkRevealed ? '💻計算化学・省試薬' : '試薬費極少');
         }
         if (travelCost >= 5) {
           suspiciousFlags.push('旅費高め');
@@ -927,7 +957,10 @@ window.LabSim = {
 
         // 月報コメント
         let reportText = '';
-        if (h.social < 38) {
+        if (m.quirk === 'german_note' && !m.quirkRevealed) {
+          reportText = 'Viskosität・反応速度定数 k の再現性を確認（詳細メモは独語ノート p.42 参照）。順調です。';
+          suspiciousFlags.push('怪文書');
+        } else if (h.social < 38) {
           reportText = '既報系に対し所定条件で優位傾向を示唆（詳細は生スペクトル参照）。特記事項なし。';
           suspiciousFlags.push('怪文書');
         } else if (!didBenchWork && h.deskBound >= 65) {
@@ -1254,6 +1287,18 @@ window.LabSim = {
         state.lastCeilingTurn = state.turn;
         hqEvent = { kind: 'budget_ceiling', amount: 40 + Math.floor(Math.random() * 16) };
       }
+
+      // 5. 出世志向タイプ（低学者・高見栄・高社会人力）の社内政治トラブル（PI飛び越し役員直訴 / 全社横断DXタスクフォース勝手立候補）
+      const careerists = activeNow.filter(m => window.LabPersonnel && window.LabPersonnel.isCareerist(m) && m.themeId);
+      if (!hqEvent && careerists.length > 0 && (state.turn - (state.lastCareerEventTurn || -10)) >= 7 && Math.random() < 0.25) {
+        const cm = careerists[Math.floor(Math.random() * careerists.length)];
+        state.lastCareerEventTurn = state.turn;
+        hqEvent = {
+          kind: Math.random() < 0.5 ? 'career_bypass' : 'career_dx_wg',
+          memberId: cm.id,
+          themeId: cm.themeId
+        };
+      }
     }
 
     // 事業部無茶振りイベント（7ターン目以降・上層部横やりと被らない月のみ）
@@ -1434,6 +1479,40 @@ window.LabSim = {
         lines: [
           { speaker: '製造工場・課長', text: `「室長！そっちの${lowSoc.name}君、挨拶もせずに『これ測っといて』ってラベル無しサンプル置いて帰ったぞ！どうなってるんだ！」`, tone: 'danger' },
           { speaker: '経理部・担当', text: `「あと室長、${lowSoc.name}さんの領収書が白紙のまま社内便で届きました。再鑑できませんのでご指導ください！」`, tone: 'warn' }
+        ]
+      });
+    }
+
+    // 3.5. ミスリード（偽陽性）の噂・経理苦情内線（実は優秀／条文上は部下が正しい！）
+    const unrevComp = active.find(m => m.quirk === 'comp_chem' && !m.quirkRevealed);
+    if (unrevComp) {
+      const peer = active.find(m => m.id !== unrevComp.id);
+      candidates.push({
+        title: '☕ 給湯室の噂（試薬が減らない？）',
+        lines: [
+          { speaker: peer ? peer.name : '同僚研究員', text: `「ねえ、${unrevComp.name}さん今月ほとんど試薬を発注してないみたいだけど、ちゃんと実験してるのかな…？」`, tone: 'warn' },
+          { speaker: '別の研究員', text: `「PCの前でずっと計算画面ばっかり見てるしなあ……。一度室長に視察してもらった方がいいかもね。」`, tone: 'info' }
+        ]
+      });
+    }
+    const unrevGer = active.find(m => m.quirk === 'german_note' && !m.quirkRevealed);
+    if (unrevGer) {
+      const peer = active.find(m => m.id !== unrevGer.id);
+      candidates.push({
+        title: '☕ 給湯室の噂（暗号みたいなノート）',
+        lines: [
+          { speaker: peer ? peer.name : '同僚研究員', text: `「${unrevGer.name}さんの実験ノートをチラッと見たら、日本語じゃなくて暗号みたいな文字ばっかりだったんだけど…」`, tone: 'warn' },
+          { speaker: '別の研究員', text: `「え、ちゃんと記録取ってるのか怪しくない？室長に確認してもらった方がいいよ。」`, tone: 'info' }
+        ]
+      });
+    }
+    const unrevRule = active.find(m => m.quirk === 'by_the_book' && !m.quirkRevealed);
+    if (unrevRule) {
+      candidates.push({
+        title: '☎️ 経理部からの苦情内線（ローカル慣例？）',
+        lines: [
+          { speaker: '経理部・ベテラン担当', text: `「室長！そっちの${unrevRule.name}さんの旅費精算書、うちの部署で昔から使ってる慣例フォーマットと書き方が違うんですよ！再鑑できません！」`, tone: 'warn' },
+          { speaker: unrevRule.name, text: `「（受話器の向こうで）……いや、社内旅費規程の第14条2項の条文通りに書いただけなんですが……」`, tone: 'info' }
         ]
       });
     }

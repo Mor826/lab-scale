@@ -556,10 +556,16 @@ window.LabApp = {
         window.LabUI.renderAll(this.state);
       };
       document.getElementById('btnPoachKeep').onclick = () => {
-        m.motivation = Math.max(5, m.motivation - 12);
+        const isCar = window.LabPersonnel && window.LabPersonnel.isCareerist(m);
+        m.motivation = Math.max(5, m.motivation - (isCar ? 22 : 12));
+        if (isCar) m.piTrust = Math.max(0, (m.piTrust || 50) - 15);
         m.highEvalScore = 0;
         this.state.trust = Math.max(0, this.state.trust - 8);
-        window.LabState.addLog(this.state, `🛑 【引き抜き慰留】${m.name}の本社栄転を「今期プロジェクト完了まで」と必死に止めた（信頼-8 / 本人モチベ-12）。`, 'warn');
+        window.LabState.addLog(
+          this.state,
+          `🛑 【引き抜き慰留】${m.name}の本社栄転を「今期プロジェクト完了まで」と必死に止めた（信頼-8 / 本人モチベ-${isCar ? 22 : 12}${isCar ? '・出世志向のため深く恨まれた！' : ''}）。`,
+          'warn'
+        );
         window.LabAudio.alert();
         window.LabUI.hideEventModal();
         window.LabStorage.save(this.state);
@@ -686,6 +692,90 @@ window.LabApp = {
         });
         window.LabState.addLog(this.state, `🙅 【余剰予算辞退】「必要な分だけで十分」と年度末押し付けを辞退し経理から感心された（信頼 +5）。`, 'info');
         window.LabAudio.click();
+        window.LabUI.hideEventModal();
+        window.LabStorage.save(this.state);
+        window.LabUI.renderAll(this.state);
+      };
+      return;
+    }
+
+    if (ev.kind === 'career_bypass') {
+      const m = window.LabState.getMemberById(this.state, ev.memberId);
+      const th = window.LabState.getThemeById(this.state, ev.themeId);
+      if (!m || m.resigned || !th || th.status !== 'active') return;
+      const bodyHtml = `
+        <div class="inline-alert" style="background:#fffbeb;border-color:#fcd34d;color:#92400e">
+          <strong>📞 出世志向トラブル：PIを飛び越えて東京本社役員へ直訴！</strong><br/>
+          「室長！昨日、東京本社の常務と直接お話ししまして！『${window.LabUtils.escapeHtml(th.title)}、想定より安く早く量産できます』ってアツく売り込んできましたよ！（ドヤ顔）」
+        </div>
+        <p style="font-size:12.5px;margin:8px 0;color:var(--text-muted)">指揮系統を無視して役員へ盛った約束をしてしまったようです。どう対処しますか？</p>
+      `;
+      const actionsHtml = `
+        <button id="btnBypassScold" class="btn-danger btn-block">💢 指揮系統無視を厳重注意し本社へ訂正（信頼-3 / 本人モチベ-15・規定違反+1）</button>
+        <button id="btnBypassRide" class="btn-secondary btn-block">😅 役員の手前そのまま乗っかる（信頼+6 / 顧客コスト目標+5厳格化・同僚モチベ-6）</button>
+      `;
+      window.LabUI.showEventModal(`📞 PI飛び越し役員直訴：${m.name}`, bodyHtml, actionsHtml, false);
+      document.getElementById('btnBypassScold').onclick = () => {
+        this.state.trust = Math.max(0, this.state.trust - 3);
+        m.motivation = Math.max(5, m.motivation - 15);
+        m.stats.totalRuleViolations = (m.stats.totalRuleViolations || 0) + 1;
+        if (m.periodStats) m.periodStats.ruleViolations = (m.periodStats.ruleViolations || 0) + 1;
+        window.LabState.addLog(this.state, `💢 【直訴を厳重注意】${m.name}のPI飛び越し役員直訴を叱責し本社へ訂正を入れた（信頼-3 / 規定違反+1）。`, 'warn');
+        window.LabAudio.alert();
+        window.LabUI.hideEventModal();
+        window.LabStorage.save(this.state);
+        window.LabUI.renderAll(this.state);
+      };
+      document.getElementById('btnBypassRide').onclick = () => {
+        this.state.trust = Math.min(100, this.state.trust + 6);
+        m.motivation = Math.min(100, m.motivation + 8);
+        window.LabEvents.ensureThemeSpecs(th);
+        const cSp = (th.specs || []).find(s => s.key === 'cost');
+        if (cSp) { cSp.trueTarget = Math.min(96, cSp.trueTarget + 5); cSp.revealed = true; }
+        window.LabState.getActiveMembers(this.state).forEach(o => { if (o.id !== m.id) o.motivation = Math.max(5, o.motivation - 6); });
+        window.LabState.addLog(this.state, `😅 【役員直訴に便乗】${m.name}の大風呂敷に合わせて本社ウケを確保（信頼+6）したが、『${th.title}』のコスト目標が+5厳格化した。`, 'warn');
+        window.LabAudio.stamp();
+        window.LabUI.hideEventModal();
+        window.LabStorage.save(this.state);
+        window.LabUI.renderAll(this.state);
+      };
+      return;
+    }
+
+    if (ev.kind === 'career_dx_wg') {
+      const m = window.LabState.getMemberById(this.state, ev.memberId);
+      const th = window.LabState.getThemeById(this.state, ev.themeId);
+      if (!m || m.resigned) return;
+      const bodyHtml = `
+        <div class="inline-alert" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a8a">
+          <strong>🤝 出世志向トラブル：「全社横断DX推進WG」へ勝手に立候補！</strong><br/>
+          「室長！東京本社主導の『全社DX・広報推進タスクフォース』に立候補して選ばれました！役員に顔が売れるチャンスなので、今月は会議優先でラボを抜けますね！」
+        </div>
+        <p style="font-size:12.5px;margin:8px 0;color:var(--text-muted)">認めれば本社ウケが上がり本人の栄転引き抜きにも近づきますが、実験稼働が落ちて同僚の不満が溜まります。</p>
+      `;
+      const actionsHtml = `
+        <button id="btnDxAllow" class="btn-primary btn-block">🤝 認めて送り出す（信頼+6 / 本人モチベ+12・栄転スコア+1 / 進捗-6%・同僚モチベ-5）</button>
+        <button id="btnDxDeny" class="btn-secondary btn-block">🛑 目の前のテーマに専念させる（現場納得 / 本人モチベ-14・信頼-3）</button>
+      `;
+      window.LabUI.showEventModal(`🤝 全社横断WGへ勝手立候補：${m.name}`, bodyHtml, actionsHtml, false);
+      document.getElementById('btnDxAllow').onclick = () => {
+        this.state.trust = Math.min(100, this.state.trust + 6);
+        m.motivation = Math.min(100, m.motivation + 12);
+        m.highEvalScore = (m.highEvalScore || 0) + 1;
+        if (th && th.status === 'active') th.trueProgress = Math.max(0, th.trueProgress - 6);
+        window.LabState.getActiveMembers(this.state).forEach(o => { if (o.id !== m.id) o.motivation = Math.max(5, o.motivation - 5); });
+        window.LabState.addLog(this.state, `🤝 【全社DXタスクフォース参加承認】${m.name}の社内政治活動を認めた（信頼+6 / 栄転スコア+1 / 同僚からは不満の声）。`, 'info');
+        window.LabAudio.click();
+        window.LabUI.hideEventModal();
+        window.LabStorage.save(this.state);
+        window.LabUI.renderAll(this.state);
+      };
+      document.getElementById('btnDxDeny').onclick = () => {
+        this.state.trust = Math.max(0, this.state.trust - 3);
+        m.motivation = Math.max(5, m.motivation - 14);
+        m.piTrust = Math.max(0, (m.piTrust || 50) - 10);
+        window.LabState.addLog(this.state, `🛑 【全社WG辞退命令】${m.name}にラボ業務専念を命じた（現場は安堵 / 本人は不満・信頼-3）。`, 'warn');
+        window.LabAudio.alert();
         window.LabUI.hideEventModal();
         window.LabStorage.save(this.state);
         window.LabUI.renderAll(this.state);

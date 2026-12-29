@@ -5,17 +5,18 @@ window.LabState = {
     const diff = (C.DIFFICULTY && C.DIFFICULTY[difficulty]) || { initBudget: C.INITIAL_BUDGET };
     const usedNames = new Set();
 
-    // 初期3名（実務派・口だけ出張逃げ系・社会人力ゼロ奇才系のコントラスト）
-    const members = [
-      window.LabPersonnel.createMember(1, usedNames, 'solid'),
-      window.LabPersonnel.createMember(2, usedNames, 'desk_bluffer'),
-      window.LabPersonnel.createMember(3, usedNames, 'wild_genius')
-    ];
+    // 初期3名（実務派・口だけ出張逃げ系・社会人力ゼロ奇才系を毎回シャッフルして配置：並び順メタ読み防止）
+    const initTypes = ['solid', 'desk_bluffer', 'wild_genius'];
+    for (let i = initTypes.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [initTypes[i], initTypes[j]] = [initTypes[j], initTypes[i]];
+    }
+    const members = initTypes.map((tp, idx) => window.LabPersonnel.createMember(idx + 1, usedNames, tp));
     // 初期3名のロール極端偏り防止（HARD序盤の理不尽回避：理/工・合成/分析が最低1名ずつ）
-    if (!members.some(m => m.attrs.faculty === '理学部')) members[2].attrs.faculty = '理学部';
-    if (!members.some(m => m.attrs.faculty === '工学部')) members[0].attrs.faculty = '工学部';
-    if (!members.some(m => m.attrs.role === '合成系')) members[0].attrs.role = '合成系';
-    if (!members.some(m => m.attrs.role === '物性・分析系')) members[1].attrs.role = '物性・分析系';
+    if (!members.some(m => m.attrs.faculty === '理学部')) members[Math.floor(Math.random() * 3)].attrs.faculty = '理学部';
+    if (!members.some(m => m.attrs.faculty === '工学部')) members[Math.floor(Math.random() * 3)].attrs.faculty = '工学部';
+    if (!members.some(m => m.attrs.role === '合成系')) members[Math.floor(Math.random() * 3)].attrs.role = '合成系';
+    if (!members.some(m => m.attrs.role === '物性・分析系')) members[Math.floor(Math.random() * 3)].attrs.role = '物性・分析系';
 
     const state = {
       version: C.VERSION,

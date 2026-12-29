@@ -1,7 +1,7 @@
 // ゲームバランス定数・段階的開示スケジュール定義
 window.LAB_CONFIG = {
-  VERSION: '1.5.1',
-  ASSET_VER: '20261229v9',
+  VERSION: '1.6.1',
+  ASSET_VER: '20261229v12',
   TOTAL_MONTHS: 36,          // 3年間（36ターン）
   START_YEAR: 1,
   START_MONTH: 4,            // 1年4月スタート

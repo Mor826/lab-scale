@@ -76,12 +76,23 @@ window.LabPersonnel = {
     }
 
     const isElite = archetype === 'elite';
+    // ミスリード特性（偽陽性）：優秀で真面目な研究員に低確率で付与（怪しいフラグが出るが実は超優秀／条文上正しい！）
+    let quirk = null;
+    if (hidden.skill >= 70 && hidden.deskBound < 50 && Math.random() < 0.40) {
+      const qPool = [];
+      if (attrs.faculty === '理学部') qPool.push('comp_chem', 'comp_chem');
+      if (attrs.degree === '課程博士' || hidden.skill >= 78) qPool.push('german_note');
+      if (hidden.social >= 55) qPool.push('by_the_book');
+      if (qPool.length > 0) quirk = this._pick(qPool);
+    }
     return {
       id: `m_${id}`,
       name,
       joinedTurn,
       isElite,            // 本社期待枠（薩長肥出身・サブ不可＆C査定で本社横やり）
       faction: isElite ? '薩長肥系名門' : null,
+      quirk,              // 'comp_chem' | 'german_note' | 'by_the_book' | null（ミスリード特性）
+      quirkRevealed: false, // 視察や1on1で「実は優秀／正しかった」と判明済みか
       highEvalScore: 0,   // S(+2)・A(+1)評価の蓄積（2以上で東京本社から栄転引き抜き発生）
       promoted: false,    // 東京本社・技術企画部へ栄転異動フラグ
       portraitSeed: this._rand(1, 9999),
@@ -140,6 +151,11 @@ window.LabPersonnel = {
     };
   },
 
+  // 出世志向タイプ判定（学者性低・見栄高・社会人力高）
+  isCareerist(m) {
+    return Boolean(m && m.hidden && m.hidden.scholar < 45 && m.hidden.vanity >= 62 && m.hidden.social >= 62);
+  },
+
   // 2名の研究員の「表の属性」に基づく相性評価（編成画面で表示＆シミュレーションに反映）
   calcPairCompatibility(m1, m2) {
     let score = 0;
@@ -171,6 +187,14 @@ window.LabPersonnel = {
     } else {
       score += 6;
       notes.push('同学部文化で話が早い');
+    }
+
+    // 出世志向×実務派のミニチーム運営シナジー（段取り・調整力として活かす！）
+    const c1 = this.isCareerist(m1) && m2.hidden && m2.hidden.deskBound < 50;
+    const c2 = this.isCareerist(m2) && m1.hidden && m1.hidden.deskBound < 50;
+    if (c1 || c2) {
+      score += 10;
+      notes.push('ミニチーム運営＆段取り補完(+10)');
     }
 
     // 出身大学区分

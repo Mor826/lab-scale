@@ -631,8 +631,11 @@ window.LabEvents = {
         special = 'catastrophe';
         won = false;
       } else {
-        winRate = Math.max(8, Math.min(92, winRate + (lead.hidden.social >= 65 ? 8 : -5)));
+        const isCar = window.LabPersonnel && window.LabPersonnel.isCareerist(lead);
+        const memberBonus = isCar ? 14 : (lead.hidden.social >= 65 ? 8 : -5);
+        winRate = Math.max(8, Math.min(95, winRate + memberBonus));
         won = (Math.random() * 100) < winRate;
+        if (won && isCar) special = 'careerist_shine';
       }
     }
 
@@ -704,6 +707,10 @@ window.LabEvents = {
       } else if (special === 'bluffer_click') {
         sceneText = `✨ 【奇跡のプレゼン共鳴！】先方の購買部長もスライド大好きのプレゼン名人だった！${lead.name}の流暢な横文字トークに完全に意気投合し、一発逆転採用を勝ち取った！`;
         salesDirComment = `「室長！お宅の${lead.name}君、プレゼン上手すぎますよ！今すぐうちの営業部へトレードしてくれません？（笑）」`;
+      } else if (special === 'careerist_shine') {
+        lead.highEvalScore = (lead.highEvalScore || 0) + 1;
+        sceneText = `🌟 【出世志向の本気！】営業部長の前で名前を売る絶好のチャンスと見た${lead.name}が、完璧な気配りと堂々たるプレゼンで最終コンペを制した（栄転スコア +1）！`;
+        salesDirComment = `「室長！お宅の${lead.name}君、営業への気配りもクロージングも抜群でしたよ！『ぜひ本社へ』って人事部にも推薦しておきますからね！」`;
       } else if (mode === 'pi') {
         sceneText = `👔 PI自らの出陣が決め手となり、同盟国化学大手との最終コンペを制して正式採用（スペックイン）決定！`;
         salesDirComment = !theme.visitedCustomer
@@ -808,6 +815,9 @@ window.LabEvents = {
       if (incident.isScholarNoNote) {
         m.hidden.social = Math.min(85, m.hidden.social + 8);
         scNote = '（※研究者としての誇りに刺さり、以後ノート記載規律が改善した）';
+      } else if (window.LabPersonnel && window.LabPersonnel.isCareerist(m)) {
+        m.hidden.vanity = Math.max(30, m.hidden.vanity - 10);
+        scNote = '（※「出世したいなら研究不正はキャリアに致命的なキズになるぞ」との説教が刺さり、以後不正を思いとどまるようになった！）';
       }
       window.LabState.addLog(state, `💢 【厳重注意＆監視】${m.name}の不備・虚偽報告を厳重注意！進捗を真値(${incident.trueProgress}%)へ強制修正し、3ヶ月間の毎朝ノート提出を命じた。${scNote}`, 'danger');
     } else if (choice === 'remove_theme') {
@@ -820,6 +830,9 @@ window.LabEvents = {
       if (incident.isScholarNoNote) {
         m.hidden.social = Math.min(85, m.hidden.social + 6);
         scNote = '（※研究者としての誇りに刺さり、以後ノート記載規律が少し改善した）';
+      } else if (window.LabPersonnel && window.LabPersonnel.isCareerist(m)) {
+        m.hidden.vanity = Math.max(30, m.hidden.vanity - 8);
+        scNote = '（※キャリアにキズがつく危機感を覚え、以後過大申告を控えるようになった）';
       }
       window.LabState.addLog(state, `🔄 【担当解除】${m.name}を『${th ? th.title : ''}』の担当から外し、進捗を真値へ修正した。${scNote}`, 'warn');
     } else {
@@ -830,6 +843,9 @@ window.LabEvents = {
       if (incident.isScholarNoNote) {
         m.hidden.social = Math.min(85, m.hidden.social + 5);
         scNote = '（※「記録がなければ科学ではない」との説教が刺さり、ノート記載が少し改善した）';
+      } else if (window.LabPersonnel && window.LabPersonnel.isCareerist(m)) {
+        m.hidden.vanity = Math.max(30, m.hidden.vanity - 7);
+        scNote = '（※「出世したいなら不正は命取りだ、ペアのミニチーム運営で力を活かせ」と諭し、過大申告癖が改善した）';
       }
       window.LabState.addLog(state, `🤝 【ソフト是正】${m.name}と個別面談し進捗を真値へ修正。再発しないよう注意を促した。${scNote}`, 'info');
     }

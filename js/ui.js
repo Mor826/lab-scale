@@ -386,6 +386,7 @@ window.LabUI = {
                 <span class="attr-chip role">${m.attrs.role}</span>
                 <span class="attr-chip">${m.attrs.field}</span>
                 ${m.isElite ? '<span class="badge danger">🎖️本社期待枠(薩長肥・サブ不可)</span>' : ''}
+                ${m.quirkRevealed ? `<span class="badge ok">${m.quirk === 'comp_chem' ? '💻計算化学・省試薬' : (m.quirk === 'german_note' ? '🇩🇪独語ノート達人' : '⚖️規程条文ガチ勢')}</span>` : ''}
                 ${(m.watchMonths || 0) > 0 ? `<span class="badge danger">👁️毎朝ノート監視(残${m.watchMonths}ヶ月)</span>` : ''}
               </div>
               ${m.tags.length > 0 ? `<div class="sticky-row">${m.tags.map(t => `<span class="sticky-tag">${esc(t)}</span>`).join('')}</div>` : ''}
@@ -662,7 +663,9 @@ window.LabUI = {
       <div class="log-list">
         ${survivors.map(m => {
           let story = '';
-          if (m.hidden.scholar >= 68 && m.hidden.skill >= 70) {
+          if (window.LabPersonnel && window.LabPersonnel.isCareerist(m)) {
+            story = `研究より社内政治と昇進レースに全力を注いだ${m.name}は、3年後に最年少で東京本社の経営企画部へ異動し、今ではかつての上司より偉い顔をしている。`;
+          } else if (m.hidden.scholar >= 68 && m.hidden.skill >= 70) {
             story = `${m.name}は相変わらず経理規定に疎いままだったが、研究倫理の番人として若手の信頼を集め、翌年ついに学会賞を受賞した。`;
           } else if (m.hidden.deskBound >= 68 && m.hidden.vanity >= 65) {
             story = `${m.name}は3年間ほぼドラフトを開けずに生き延び、その後なぜか東京本社の「DX推進室」へ栄転していった。`;
